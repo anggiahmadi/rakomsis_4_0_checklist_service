@@ -29,7 +29,6 @@ return new class extends Migration
             $table->boolean('sat')->default(true); // Only show when period is hour or day with condition generate checklist if value is true on specific day
             $table->boolean('sun')->default(true); // Only show when period is hour or day with condition generate checklist if value is true on specific day
             $table->boolean('need_approval')->default(false);
-            $table->boolean('has_save_to_draft')->default(false);
             $table->boolean('has_unfinish_notification')->default(false);
             $table->time('notification_started_at')->nullable();
             $table->timestamps();

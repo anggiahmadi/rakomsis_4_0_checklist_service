@@ -24,7 +24,6 @@ class Checklist extends Model
         'sat',
         'sun',
         'need_approval',
-        'has_save_to_draft',
         'has_unfinish_notification',
         'notification_started_at'
     ];

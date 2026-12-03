@@ -86,7 +86,7 @@ class ChecklistResultRequest extends FormRequest
             'source_id' => $checklistResult->id
         ];
 
-        $returnRequest = (object) self::performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+        self::performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
 
         // End : Update Custom Form ID
 

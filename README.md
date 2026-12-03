@@ -21,6 +21,17 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Custom form status subscriber
+
+Configure Redis to use the file service's Redis server, then run
+`php artisan custom-forms:subscribe` as a supervised long-running process.
+Refresh the configuration cache if one is in use. The subscriber listens on
+`custom form update` and synchronizes the status of the matching, non-deleted
+checklist result.
+
+Redis pub/sub does not retain messages while the subscriber is offline; missed
+updates require reconciliation with the file service.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
