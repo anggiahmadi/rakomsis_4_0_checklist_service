@@ -97,7 +97,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 1,
                 'location_id' => 1, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Jakarta'
+                'allotment_name' => 'Toilet di Jakarta',
+                'timezone' => 'asia/jakarta'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -105,7 +106,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 1,
                 'location_id' => 2, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Makassar'
+                'allotment_name' => 'Toilet di Makassar',
+                'timezone' => 'asia/makassar'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -113,7 +115,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 2,
                 'location_id' => 1, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Jakarta'
+                'allotment_name' => 'Toilet di Jakarta',
+                'timezone' => 'asia/jakarta'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -121,7 +124,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 2,
                 'location_id' => 2, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Makassar'
+                'allotment_name' => 'Toilet di Makassar',
+                'timezone' => 'asia/makassar'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -129,7 +133,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 3,
                 'location_id' => 1, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Jakarta'
+                'allotment_name' => 'Toilet di Jakarta',
+                'timezone' => 'asia/jakarta'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -137,7 +142,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 3,
                 'location_id' => 2, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Makassar'
+                'allotment_name' => 'Toilet di Makassar',
+                'timezone' => 'asia/makassar'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -145,7 +151,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 4,
                 'location_id' => 1, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Jakarta'
+                'allotment_name' => 'Toilet di Jakarta',
+                'timezone' => 'asia/jakarta'
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -153,7 +160,8 @@ class DevelopmentSeeder extends Seeder
                 'checklist_id' => 4,
                 'location_id' => 2, // Replace with an appropriate location ID for development
                 'allotment' => 'location',
-                'allotment_name' => 'Toilet di Makassar'
+                'allotment_name' => 'Toilet di Makassar',
+                'timezone' => 'asia/makassar'
             ]
         ]);
     }

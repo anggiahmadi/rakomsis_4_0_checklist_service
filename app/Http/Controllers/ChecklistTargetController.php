@@ -42,7 +42,7 @@ class ChecklistTargetController extends Controller
      */
     public function show(string $id)
     {
-        $checklistTarget = ChecklistTarget::with('checklistTargetDetails')->findOrFail($id);
+        $checklistTarget = ChecklistTarget::with('checklistTargetDetails', 'checklistTargetDetails.checklist')->findOrFail($id);
 
         return $this->successResponse($checklistTarget);
     }
