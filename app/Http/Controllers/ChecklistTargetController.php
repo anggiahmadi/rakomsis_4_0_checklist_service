@@ -209,7 +209,7 @@ class ChecklistTargetController extends Controller
     {
         $request->validate([
             'tenant_id' => 'required|integer',
-            'code' => 'required|string',
+            'checklist_target_id' => 'required|integer',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
             'total_holidays' => 'required|integer',
@@ -276,7 +276,7 @@ class ChecklistTargetController extends Controller
             ->join('checklist_target_details as ctd', 'ctd.checklist_id', 'c.id')
             ->join('checklist_targets as ct', 'ct.id', 'ctd.checklist_target_id')
             ->where('c.tenant_id', $request->tenant_id)
-            ->where('ct.code', $request->code)
+            ->where('ct.id', $request->checklist_target_id)
             ->where('ct.ended_at', '>=', $request->started_at)
             ->where('ct.started_at', '<=', $request->ended_at)
             ->whereIn('ctd.location_id', $request->location_ids)
@@ -315,8 +315,8 @@ class ChecklistTargetController extends Controller
                 $join->on('tpp.period', '=', 'cr.period');
             })
             ->where('cr.tenant_id', $request->tenant_id)
-            ->where('cr.ended_at', '>=', $startedAt)
-            ->where('cr.started_at', '<=', $endedAt)
+            ->where('cr.ended_at', '>=', $request->started_at)
+            ->where('cr.started_at', '<=', $request->ended_at)
             ->whereNull('cr.deleted_at')
             ->whereIn('cr.location_id', $request->location_ids)
             ->groupBy('cr.period', 'tpp.target_total_checklist')
