@@ -34,6 +34,7 @@ class CustomFormStatusUpdater
             'custom_form_id' => 'required|integer|min:1',
             'data.id' => 'required|integer|min:1|same:custom_form_id',
             'data.tenant_id' => 'required|integer|min:1',
+            'data.source' => 'required|in:checklist_result',
             'data.source_id' => 'required|integer|min:1',
             'data.form_template_id' => 'required|integer|min:1',
             'data.status' => 'required|in:draft,posted',

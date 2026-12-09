@@ -32,6 +32,14 @@ checklist result.
 Redis pub/sub does not retain messages while the subscriber is offline; missed
 updates require reconciliation with the file service.
 
+## Checklist draft setting
+
+Run the database migrations when deploying the checklist draft setting. The
+`has_save_to_draft` column defaults to false for existing checklists.
+
+Checklist result periods also require the migration that adds `two months`.
+Rolling it back is blocked while any result uses that period.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

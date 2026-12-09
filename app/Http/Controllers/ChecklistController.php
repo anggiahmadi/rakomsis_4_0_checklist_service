@@ -40,7 +40,7 @@ class ChecklistController extends Controller
      */
     public function show(string $id)
     {
-        $checklist = Checklist::findOrFail($id);
+        $checklist = Checklist::withTrashed()->findOrFail($id);
 
         $checklist->divisions = DB::table('checklist_division')->where('checklist_id', $checklist->id)->get();
 
@@ -75,6 +75,17 @@ class ChecklistController extends Controller
         }
 
         return $this->successResponse('deleted data is successfull');
+    }
+
+    public function restore(Request $request, string $id)
+    {
+        $request->validate(['tenant_id' => 'required|integer']);
+        $checklist = Checklist::onlyTrashed()
+            ->where('tenant_id', $request->tenant_id)
+            ->findOrFail($id);
+        $checklist->restore();
+
+        return $this->successResponse($checklist);
     }
 
     public function getByCode(Request $request)

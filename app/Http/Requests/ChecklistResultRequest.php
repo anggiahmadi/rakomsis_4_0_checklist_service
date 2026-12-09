@@ -4,8 +4,12 @@ namespace App\Http\Requests;
 
 use App\Models\ChecklistResult;
 use App\Traits\ConsumesExternalService;
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ChecklistResultRequest extends FormRequest
 {
@@ -29,7 +33,7 @@ class ChecklistResultRequest extends FormRequest
     {
         return [
             'tenant_id' => 'required|integer',
-            'checklist_id' => 'required|integer|exists:checklists,id',
+            'checklist_id' => ['required', 'integer', Rule::exists('checklists', 'id')->where('tenant_id', $this->tenant_id)],
             'custom_form_id' => 'required|integer',
             'employee_id' => 'nullable|integer',
             'asset_id' => 'nullable|integer',
@@ -48,7 +52,7 @@ class ChecklistResultRequest extends FormRequest
             'location_name' => 'nullable|string|max:255',
             'allotment' => 'required|in:location,floor,room,asset',
             'is_checked' => 'required|boolean',
-            'period' => 'required|in:hour,day,week,two weeks,month,quarter,half year,year',
+            'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|after:started_at',
             'filled_at' => 'nullable|date',
@@ -86,7 +90,27 @@ class ChecklistResultRequest extends FormRequest
             'source_id' => $checklistResult->id
         ];
 
-        self::performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+        try {
+            $response = $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+        } catch (GuzzleException $exception) {
+            Log::error('Custom form link could not be confirmed.', [
+                'tenant_id' => $checklistResult->tenant_id,
+                'checklist_result_id' => $checklistResult->id,
+                'custom_form_id' => $checklistResult->custom_form_id,
+                'exception' => $exception,
+            ]);
+            throw new HttpException(502, 'The checklist result was created, but its custom form link could not be confirmed.', $exception);
+        }
+
+        if ($response['status_code'] !== 200) {
+            Log::error('Custom form link failed.', [
+                'tenant_id' => $checklistResult->tenant_id,
+                'checklist_result_id' => $checklistResult->id,
+                'custom_form_id' => $checklistResult->custom_form_id,
+                'status' => $response['status_code'],
+            ]);
+            throw new HttpException(502, 'The checklist result was created, but its custom form link failed.');
+        }
 
         // End : Update Custom Form ID
 

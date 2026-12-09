@@ -48,9 +48,20 @@ class ChecklistResultController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id)
+    public function update(ChecklistResultRequest $request, string $id)
     {
-        return $this->successResponse($request->update($id), Response::HTTP_CREATED);
+        $result = ChecklistResult::query()
+            ->where('tenant_id', $request->tenant_id)
+            ->findOrFail($id);
+
+        abort_if(
+            (int) $request->custom_form_id !== (int) $result->custom_form_id ||
+            (int) $request->checklist_id !== (int) $result->checklist_id,
+            Response::HTTP_UNPROCESSABLE_ENTITY,
+            'The checklist and custom form cannot be changed.'
+        );
+
+        return $this->successResponse($request->update($result));
     }
 
     /**
