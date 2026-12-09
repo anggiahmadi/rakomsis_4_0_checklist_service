@@ -116,7 +116,18 @@ class ChecklistTargetController extends Controller
     {
         $query = ChecklistTarget::query()->where('tenant_id', $request->tenant_id);
 
+        $query->with('checklistTargetDetails');
+
         if ($request->data_type == 'softdelete') $query->onlyTrashed();
+
+        if ($request->has('get_active') && $request->get_active) {
+            $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
+        }
+
+        if ($request->has('location_ids') && is_array($request->location_ids)) {
+            $query->whereHas('checklistTargetDetails', fn ($q) => $q->whereIn('location_id', $request->location_ids))
+                ->with(['checklistTargetDetails' => fn ($q) => $q->whereIn('location_id', $request->location_ids)]);
+        }
 
         $keyword = $request->input('search.value');
 
