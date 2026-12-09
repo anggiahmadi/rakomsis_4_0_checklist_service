@@ -212,7 +212,7 @@ class ChecklistTargetController extends Controller
             'checklist_target_id' => 'required|integer',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
-            'total_holidays' => 'required|integer',
+            'total_holiday' => 'nullable|integer',
             'location_ids' => 'required|array',
             'checklist_ids' => 'nullable|array',
             'allotment_code' => 'nullable|string',
@@ -267,7 +267,7 @@ class ChecklistTargetController extends Controller
 
         $totalTwoWeeks = ($totalWeeks == 0) ? 0 : ceil($totalWeeks / 2);
 
-        $totalHolidays += $request->total_holidays; // Initialize total holidays from request
+        $totalHolidays += $request->total_holiday; // Initialize total holidays from request
 
         $totalWeekdays = $totalDays - $totalSaturdays - $totalSundays - $totalHolidays;
 
