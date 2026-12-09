@@ -271,14 +271,16 @@ class ChecklistTargetController extends Controller
 
         $totalWeekdays = $totalDays - $totalSaturdays - $totalSundays - $totalHolidays;
 
-        // Subquery: target_total_checklist pre-aggregated per period
-        $targetPerPeriod = DB::table('checklists as c')
-            ->join('checklist_target_details as ctd', 'ctd.checklist_id', 'c.id')
+        $totalTwoMonths = ceil($totalMonths / 2);
+
+        // Target: sum of every checklist_target_details row x checklist quantity x occurrences in the period
+        $targets = DB::table('checklist_target_details as ctd')
             ->join('checklist_targets as ct', 'ct.id', 'ctd.checklist_target_id')
-            ->where('c.tenant_id', $request->tenant_id)
+            ->join('checklists as c', 'c.id', 'ctd.checklist_id')
+            ->where('ctd.tenant_id', $request->tenant_id)
             ->where('ct.id', $request->checklist_target_id)
-            ->where('ct.ended_at', '>=', $request->started_at)
-            ->where('ct.started_at', '<=', $request->ended_at)
+            ->whereNull('ct.deleted_at')
+            ->whereNull('c.deleted_at')
             ->whereIn('ctd.location_id', $request->location_ids)
             ->groupBy('c.period')
             ->select([
@@ -287,57 +289,66 @@ class ChecklistTargetController extends Controller
                     COALESCE(SUM(
                         c.quantity *
                         CASE c.period
-                            WHEN 'hour'      THEN $totalWeekdays
-                            WHEN 'day'       THEN $totalWeekdays
-                            WHEN 'week'      THEN $totalWeeks
-                            WHEN 'two weeks' THEN $totalTwoWeeks
-                            WHEN 'month'     THEN $totalMonths
-                            WHEN 'quarter'   THEN $totalQuarters
-                            WHEN 'half_year' THEN $totalHalfYears
-                            WHEN 'year'      THEN $totalYears
+                            WHEN 'hour'       THEN $totalWeekdays
+                            WHEN 'day'        THEN $totalWeekdays
+                            WHEN 'week'       THEN $totalWeeks
+                            WHEN 'two weeks'  THEN $totalTwoWeeks
+                            WHEN 'month'      THEN $totalMonths
+                            WHEN 'two months' THEN $totalTwoMonths
+                            WHEN 'quarter'    THEN $totalQuarters
+                            WHEN 'half year'  THEN $totalHalfYears
+                            WHEN 'year'       THEN $totalYears
                             ELSE 1
                         END
-                    ), 0) as target_total_checklist
+                    ), 0) as total_target_checklist
                 "),
             ]);
 
-        if ($request->has('allotment_code')) {
-            $targetPerPeriod = $targetPerPeriod->where('ctd.allotment_code', $request->allotment_code);
-        }
-
-        if ($request->has('checklist_ids')) {
-            $targetPerPeriod = $targetPerPeriod->whereIn('ctd.checklist_id', $request->checklist_ids);
-        }
-
-        // Main query: join pre-aggregated subquery on period
-        $data = DB::table('checklist_results as cr')
-            ->leftJoinSub($targetPerPeriod, 'tpp', function ($join) {
-                $join->on('tpp.period', '=', 'cr.period');
-            })
+        // Result: checklist_results generated inside the requested period
+        $results = DB::table('checklist_results as cr')
             ->where('cr.tenant_id', $request->tenant_id)
-            ->where('cr.ended_at', '>=', $request->started_at)
-            ->where('cr.started_at', '<=', $request->ended_at)
+            ->where('cr.started_at', '>=', $startedAt)
+            ->where('cr.ended_at', '<=', $endedAt)
             ->whereNull('cr.deleted_at')
             ->whereIn('cr.location_id', $request->location_ids)
-            ->groupBy('cr.period', 'tpp.target_total_checklist')
+            ->groupBy('cr.period')
             ->select([
                 'cr.period',
                 DB::raw('SUM(CASE WHEN cr.is_finished = 1 THEN 1 ELSE 0 END) as total_finish'),
                 DB::raw('SUM(CASE WHEN cr.is_checked = 0 THEN 1 ELSE 0 END) as total_not_finish'),
                 DB::raw('SUM(CASE WHEN cr.is_checked = 1 AND cr.need_approval = 1 AND cr.approved_by IS NULL THEN 1 ELSE 0 END) as total_need_approval'),
                 DB::raw('COUNT(cr.id) as total_checklist'),
-                DB::raw('COALESCE(tpp.target_total_checklist, 0) as total_target_checklist'),
             ]);
 
-        if ($request->has('allotment_code')) {
-            $data = $data->where('cr.allotment_code', $request->allotment_code);
+        if ($request->filled('allotment_code')) {
+            $targets->where('ctd.allotment_code', $request->allotment_code);
+            $results->where('cr.allotment_code', $request->allotment_code);
         }
 
-        if ($request->has('checklist_ids')) {
-            $data = $data->whereIn('cr.checklist_id', $request->checklist_ids);
+        if ($request->filled('checklist_ids')) {
+            $targets->whereIn('ctd.checklist_id', $request->checklist_ids);
+            $results->whereIn('cr.checklist_id', $request->checklist_ids);
         }
 
-        $data = $data->get();
+        $targets = $targets->get()->keyBy('period');
+        $results = $results->get()->keyBy('period');
+
+        // Merge by period so periods with a target but no result (or the opposite) are still listed
+        $data = $targets->keys()->merge($results->keys())->unique()->values()->map(function ($period) use ($targets, $results) {
+            $target = (int) ($targets[$period]->total_target_checklist ?? 0);
+            $finish = (int) ($results[$period]->total_finish ?? 0);
+
+            return [
+                'period' => $period,
+                'total_finish' => $finish,
+                'total_not_finish' => (int) ($results[$period]->total_not_finish ?? 0),
+                'total_need_approval' => (int) ($results[$period]->total_need_approval ?? 0),
+                'total_checklist' => (int) ($results[$period]->total_checklist ?? 0),
+                'total_target_checklist' => $target,
+                'total_remaining_target' => max($target - $finish, 0),
+                'achievement_percentage' => $target > 0 ? round($finish / $target * 100, 2) : 0,
+            ];
+        });
 
         return $this->successResponse($data);
     }
