@@ -205,7 +205,7 @@ class ChecklistTargetController extends Controller
             ])
             ->selectSub(
                 (clone $resultCount)->select(DB::raw('checklists.quantity - count(*)')),
-                'remining_quantity'
+                'remaining_quantity'
             )
             ->where('checklist_target_details.checklist_target_id', $checklistTarget->id)
             ->where('checklist_target_details.location_id', $request->location_id)
