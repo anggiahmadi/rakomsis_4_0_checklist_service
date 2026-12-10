@@ -222,10 +222,10 @@ class ChecklistTargetController extends Controller
         $endedAt = date('Y-m-d 23:59:59', strtotime($request->ended_at));
 
         // --- Period calculations, done ONCE in PHP (not per row) to keep the query fast ---
-        $periodStart = Carbon::parse($startedAt)->startOfDay();
-        $periodEnd   = Carbon::parse($endedAt)->endOfDay();
+        $periodStart = Carbon::parse($startedAt);
+        $periodEnd   = Carbon::parse($endedAt);
 
-        $totalDays     = $periodStart->diffInDays($periodEnd) + 1; // inclusive day count
+        $totalDays     = $periodStart->diffInDays($periodEnd); // inclusive day count
         $totalMonths   = ($totalDays < $periodStart->daysInMonth) ? 1 : round($totalDays / $periodStart->daysInMonth); // proportional to the month's length
         $totalQuarters = ($totalDays < 90) ? 1 : round($totalDays / 90); // approximate quarter length
         $totalHalfYears = ($totalDays < 182) ? 1 : round($totalDays / 182); // approximate half-year length
@@ -255,21 +255,23 @@ class ChecklistTargetController extends Controller
             if ($date->isSunday())    { $totalSundays++;}
         }
 
-        $totalWeeks = max([
-            $totalMondays,
-            $totalTuesdays,
-            $totalWednesdays,
-            $totalThursdays,
-            $totalFridays,
-            $totalSaturdays,
-            $totalSundays
-        ]);
+        $totalWeeks = round(
+            max([
+                $totalMondays,
+                $totalTuesdays,
+                $totalWednesdays,
+                $totalThursdays,
+                $totalFridays,
+                $totalSaturdays,
+                $totalSundays
+            ]), 0
+        );
 
         $totalTwoWeeks = ($totalWeeks == 0) ? 0 : ceil($totalWeeks / 2);
 
         $totalHolidays += $request->total_holiday; // Initialize total holidays from request
 
-        $totalWeekdays = $totalDays - $totalSaturdays - $totalSundays - $totalHolidays;
+        $totalWeekdays = round($totalDays - $totalSaturdays - $totalSundays - $totalHolidays);
 
         $totalTwoMonths = ceil($totalMonths / 2);
 
