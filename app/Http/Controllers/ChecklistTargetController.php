@@ -150,18 +150,67 @@ class ChecklistTargetController extends Controller
         return $query;
     }
 
-    public function getDetail(Request $request, ChecklistTarget $id)
+    public function getDetail(Request $request, ChecklistTarget $checklistTarget)
     {
         $request->validate([
             'location_id' => 'required|integer',
-            'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year'
+            'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year',
+            'started_at' => 'required|date',
+            'ended_at' => 'required|date|gte:started_at',
         ]);
+
+        $startedAt = Carbon::parse(date('Y-m-d 00:00:00', strtotime($request->started_at)));
+
+        $endedAt = Carbon::parse(date('Y-m-d 23:59:59', strtotime($request->ended_at)));
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $request->ended_at)) {
+            $endedAt->endOfDay();
+        }
+
+        $resultCount = DB::table('checklist_results as cr')
+            ->selectRaw('count(*)')
+            ->whereColumn('cr.tenant_id', 'checklist_target_details.tenant_id')
+            ->whereColumn('cr.checklist_id', 'checklist_target_details.checklist_id')
+            ->whereColumn('cr.location_id', 'checklist_target_details.location_id')
+            ->whereColumn('cr.allotment', 'checklist_target_details.allotment')
+            ->where('cr.period', $request->period)
+            ->where('cr.started_at', '<=', $endedAt)
+            ->where('cr.ended_at', '>=', $startedAt)
+            ->whereNull('cr.deleted_at')
+            ->where(function ($query) {
+                foreach (['location', 'floor', 'room', 'asset'] as $allotment) {
+                    $column = $allotment . '_id';
+                    $query->orWhere(function ($query) use ($allotment, $column) {
+                        $query->where('checklist_target_details.allotment', $allotment)
+                            ->whereColumn("cr.$column", "checklist_target_details.$column");
+                    });
+                }
+            });
 
         $query = ChecklistTargetDetail::query()
             ->join('checklists', 'checklist_target_details.checklist_id', 'checklists.id')
-            ->where('checklist_target_details.checklist_target_id', $id->id)
+            ->select([
+                'checklist_target_details.checklist_id',
+                'checklists.form_template_id',
+                'checklist_target_details.location_id',
+                'checklist_target_details.allotment',
+                'checklist_target_details.allotment_code',
+                'checklist_target_details.allotment_name',
+                'checklist_target_details.timezone',
+                'checklists.code',
+                'checklists.name',
+                'checklists.period',
+                'checklists.need_approval',
+                'checklists.quantity',
+            ])
+            ->selectSub(
+                (clone $resultCount)->select(DB::raw('checklists.quantity - count(*)')),
+                'remining_quantity'
+            )
+            ->where('checklist_target_details.checklist_target_id', $checklistTarget->id)
             ->where('checklist_target_details.location_id', $request->location_id)
             ->where('checklists.period', $request->period)
+            ->where($resultCount, '<', DB::raw('checklists.quantity'))
             ->get();
 
         return $this->successResponse($query);
