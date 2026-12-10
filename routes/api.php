@@ -31,6 +31,7 @@ Route::controller(ChecklistResultController::class)->group(function () {
 Route::controller(ChecklistTargetController::class)->group(function () {
     Route::get('checklist_targets', 'index')->middleware('auth.access');
     Route::get('checklist_targets/{id}', 'show')->middleware('auth.access');
+    Route::get('checklist_targets/{id}/detail', 'getDetail')->middleware('auth.access');
     Route::get('checklist_targets-get-code', 'getCode')->middleware('auth.access');
     Route::get('checklist_targets-get-by-code', 'getByCode')->middleware('auth.access');
     Route::get('checklist_targets_count_results', 'getCountTargetResults')->middleware('auth.access');

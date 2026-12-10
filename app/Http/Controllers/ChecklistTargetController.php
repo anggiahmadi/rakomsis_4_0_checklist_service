@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Traits\ApiResponser;
 use App\Http\Requests\ChecklistTargetRequest;
 use App\Models\ChecklistTarget;
+use App\Models\ChecklistTargetDetail;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
@@ -147,6 +148,23 @@ class ChecklistTargetController extends Controller
         }
 
         return $query;
+    }
+
+    public function getDetail(Request $request, ChecklistTarget $id)
+    {
+        $request->validate([
+            'location_id' => 'required|integer',
+            'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year'
+        ]);
+
+        $query = ChecklistTargetDetail::query()
+            ->join('checklists', 'checklist_target_details.checklist_id', 'checklists.id')
+            ->where('checklist_target_details.checklist_target_id', $id->id)
+            ->where('checklist_target_details.location_id', $request->location_id)
+            ->where('checklists.period', $request->period)
+            ->get();
+
+        return $this->successResponse($query);
     }
 
     public function datatables(Request $request)
