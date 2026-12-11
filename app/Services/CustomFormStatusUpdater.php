@@ -51,7 +51,7 @@ class CustomFormStatusUpdater
         $data = $validator->validated();
 
         $form = $data['data'];
-        
+
         if ($form['source'] === 'checklist_result') {
             $query = DB::table('checklist_results')
                 ->where('id', $form['source_id'])
@@ -59,7 +59,7 @@ class CustomFormStatusUpdater
                 ->where('tenant_id', $form['tenant_id'])
                 ->whereNull('deleted_at');
 
-            if ($query->update(['status' => $form['status']]) === 0 && ! $query->exists()) {
+            if ($query->update(['status' => $form['status'], 'has_abnormal_answer' => $form['has_abnormal_answer'] ?? false]) === 0 && ! $query->exists()) {
                 Log::warning('Custom form update did not match a checklist result.', [
                     'custom_form_id' => $data['custom_form_id'],
                     'checklist_result_id' => $form['source_id'],

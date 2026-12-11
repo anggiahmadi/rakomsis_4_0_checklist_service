@@ -33,7 +33,7 @@ return new class extends Migration
             $table->bigInteger('room_id')->nullable()->unsigned()->index();
             $table->bigInteger('asset_id')->nullable()->unsigned()->index();
             $table->enum('allotment', ['location', 'floor', 'room', 'asset']);
-            $table->string('allotment_code')->nullable();
+            $table->string('allotment_code')->default('no code');
             $table->string('allotment_name')->nullable();
             $table->string('timezone')->default('UTC');
             $table->timestamps();
