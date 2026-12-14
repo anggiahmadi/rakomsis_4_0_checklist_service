@@ -91,7 +91,13 @@ class ChecklistResultRequest extends FormRequest
         ];
 
         try {
-            $response = $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+
+            $checklistResult->is_checked = true;
+
+            $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
+
+            $checklistResult->save();
         } catch (GuzzleException $exception) {
             Log::error('Custom form link could not be confirmed.', [
                 'tenant_id' => $checklistResult->tenant_id,
@@ -102,12 +108,12 @@ class ChecklistResultRequest extends FormRequest
             throw new HttpException(502, 'The checklist result was created, but its custom form link could not be confirmed.', $exception);
         }
 
-        if ($response['status_code'] !== 200) {
+        if ($response->status_code !== 200) {
             Log::error('Custom form link failed.', [
                 'tenant_id' => $checklistResult->tenant_id,
                 'checklist_result_id' => $checklistResult->id,
                 'custom_form_id' => $checklistResult->custom_form_id,
-                'status' => $response['status_code'],
+                'status' => $response->status_code,
             ]);
             throw new HttpException(502, 'The checklist result was created, but its custom form link failed.');
         }
