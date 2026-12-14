@@ -244,14 +244,14 @@ class ChecklistTargetController extends Controller
             ->where('ctd.tenant_id', $request->tenant_id)
             ->whereIn('ctd.location_id', $request->location_ids)
             ->where('ct.code', $request->code)
-            ->where('ct.started_at', '>=', $request->started_at)
-            ->where('ct.ended_at', '<=', $request->ended_at);
+            ->where('ct.started_at', '<=', $request->ended_at)
+            ->where('ct.ended_at', '>=', $request->started_at);
 
         $results = DB::table('checklist_results as cr')
             ->where('cr.tenant_id', $request->tenant_id)
             ->whereIn('cr.location_id', $request->location_ids)
-            ->where('cr.started_at', '>=', $request->started_at)
-            ->where('cr.ended_at', '<=', $request->ended_at);
+            ->where('cr.started_at', '<=', $request->ended_at)
+            ->where('cr.ended_at', '>=', $request->started_at);
 
         if ($request->has('checklist_ids')) {
             $targets = $targets->whereIn('ctd.checklist_id', $request->checklist_ids);
@@ -376,8 +376,8 @@ class ChecklistTargetController extends Controller
         // Result: checklist_results generated inside the requested period
         $results = DB::table('checklist_results as cr')
             ->where('cr.tenant_id', $request->tenant_id)
-            ->where('cr.started_at', '>=', $startedAt)
-            ->where('cr.ended_at', '<=', $endedAt)
+            ->where('cr.started_at', '<=', $endedAt)
+            ->where('cr.ended_at', '>=', $startedAt)
             ->whereNull('cr.deleted_at')
             ->whereIn('cr.location_id', $request->location_ids)
             ->groupBy('cr.period')
