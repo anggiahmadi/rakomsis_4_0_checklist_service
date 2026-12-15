@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Checklist;
 use App\Models\ChecklistResult;
 use App\Traits\ConsumesExternalService;
+use Carbon\Carbon;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -74,9 +76,99 @@ class ChecklistResultRequest extends FormRequest
         ];
     }
 
+    private function mergePeriod(Carbon $start, Carbon $end): void
+    {
+        $this->merge([
+            'started_at' => $start->copy()->startOfDay()->toDateTimeString(),
+            'ended_at' => $end->copy()->endOfDay()->toDateTimeString(),
+        ]);
+    }
+
+    /**
+     * Move the start to the day after any similar result that already covers it,
+     * so a new result never overlaps an existing one.
+     */
+    private function nextFreeStart(Carbon $start): Carbon
+    {
+        $allotmentColumn = $this->input('allotment') . '_id';
+
+        while (true) {
+            $existing = ChecklistResult::query()
+                ->where('tenant_id', $this->input('tenant_id'))
+                ->where('checklist_id', $this->input('checklist_id'))
+                ->where('period', $this->input('period'))
+                ->where('allotment', $this->input('allotment'))
+                ->where('location_id', $this->input('location_id'))
+                ->where($allotmentColumn, $this->input($allotmentColumn))
+                ->where('started_at', '<=', $start->copy()->endOfDay())
+                ->where('ended_at', '>=', $start->copy()->startOfDay())
+                ->orderByDesc('ended_at')
+                ->first();
+
+            if (! $existing) {
+                return $start;
+            }
+
+            $start = Carbon::parse($existing->ended_at)->addDay()->startOfDay();
+        }
+    }
+
     public function store()
     {
-        $checklistResult = ChecklistResult::create($this->validated());
+        $checklist = Checklist::findOrFail($this->checklist_id);
+
+        switch ($this->input('period')) {
+            case 'hour':
+                $this->merge([
+                    'started_at' => date('Y-m-d ' . $checklist->started_time_at, strtotime($this->input('started_at'))),
+                    'ended_at' => date('Y-m-d ' . $checklist->ended_time_at, strtotime($this->input('ended_at')))
+                ]);
+                break;
+            case 'day':
+                $this->merge([
+                    'started_at' => date('Y-m-d 00:00:00', strtotime($this->input('started_at'))),
+                    'ended_at' => date('Y-m-d 23:59:59', strtotime($this->input('ended_at')))
+                ]);
+                break;
+            case 'week':
+                $start = Carbon::parse($this->input('started_at'))->startOfWeek(Carbon::MONDAY);
+                $this->mergePeriod($start, $start->copy()->addWeek()->subDay());
+                break;
+            case 'two weeks':
+                $start = $this->nextFreeStart(Carbon::parse($this->input('started_at'))->startOfWeek(Carbon::MONDAY));
+                $this->mergePeriod($start, $start->copy()->addWeeks(2)->subDay());
+                break;
+            case 'month':
+                $this->merge([
+                    'started_at' => date('Y-m-01 00:00:00', strtotime($this->input('started_at'))),
+                    'ended_at' => date('Y-m-t 23:59:59', strtotime($this->input('ended_at')))
+                ]);
+                break;
+            case 'two months':
+                $start = $this->nextFreeStart(Carbon::parse($this->input('started_at'))->startOfMonth());
+                $this->mergePeriod($start, $start->copy()->addMonthsNoOverflow(2)->subDay());
+                break;
+            case 'quarter':
+                $start = $this->nextFreeStart(Carbon::parse($this->input('started_at'))->startOfMonth());
+                $this->mergePeriod($start, $start->copy()->addMonthsNoOverflow(3)->subDay());
+                break;
+            case 'half year':
+                $startedAt = Carbon::parse($this->input('started_at'));
+                $firstHalf = $startedAt->month <= 6;
+                $this->mergePeriod(
+                    Carbon::create($startedAt->year, $firstHalf ? 1 : 7, 1),
+                    Carbon::create($startedAt->year, $firstHalf ? 6 : 12, $firstHalf ? 30 : 31)
+                );
+                break;
+            case 'year':
+                $this->merge([
+                    'started_at' => date('Y-01-01 00:00:00', strtotime($this->input('started_at'))),
+                    'ended_at' => date('Y-12-31 23:59:59', strtotime($this->input('ended_at')))
+                ]);
+                break;
+        }
+
+        $checklistResult = ChecklistResult::create($this->all());
 
         // Start : Update Custom Form ID
 
@@ -95,7 +187,31 @@ class ChecklistResultRequest extends FormRequest
 
             $checklistResult->is_checked = true;
 
-            $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
+            if ($checklistResult->need_approval) {
+                $checklistResult->is_finished = false;
+
+                $approvalResponse = (object) $this->performRequest('POST', '/api/document_workflow_activities', [
+                    'tenant_id' => $checklistResult->tenant_id,
+                    'type' => 'approval',
+                    'source' => 'checklist_results',
+                    'source_id' => $checklistResult->id
+                ]);
+
+                if ($approvalResponse->status_code !== 200) {
+                    $checklistResult->is_finished = true;
+
+                    Log::error('Approval request failed.', [
+                        'tenant_id' => $checklistResult->tenant_id,
+                        'checklist_result_id' => $checklistResult->id,
+                        'custom_form_id' => $checklistResult->custom_form_id,
+                        'status' => $approvalResponse->status_code,
+                    ]);
+
+                    throw new HttpException(502, 'The approval request failed.');
+                }
+            } else {
+                $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
+            }
 
             $checklistResult->save();
         } catch (GuzzleException $exception) {
@@ -115,6 +231,7 @@ class ChecklistResultRequest extends FormRequest
                 'custom_form_id' => $checklistResult->custom_form_id,
                 'status' => $response->status_code,
             ]);
+
             throw new HttpException(502, 'The checklist result was created, but its custom form link failed.');
         }
 

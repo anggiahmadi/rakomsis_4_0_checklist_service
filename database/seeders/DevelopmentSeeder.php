@@ -29,6 +29,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => false,
                 'sun' => false,
+                'need_approval' => false
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -45,6 +46,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => false,
                 'sun' => false,
+                'need_approval' => false,
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -61,6 +63,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => false,
                 'sun' => false,
+                'need_approval' => false,
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -77,6 +80,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => false,
                 'sun' => false,
+                'need_approval' => false,
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -93,6 +97,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => true,
                 'sun' => true,
+                'need_approval' => false,
             ],
             [
                 'tenant_id' => 1, // Replace with an appropriate tenant ID for development
@@ -109,6 +114,7 @@ class DevelopmentSeeder extends Seeder
                 'fri' => true,
                 'sat' => true,
                 'sun' => true,
+                'need_approval' => true,
             ]
         ]);
 
