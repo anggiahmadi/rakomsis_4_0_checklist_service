@@ -123,6 +123,10 @@ class ChecklistController extends Controller
             $query->where('period', $request->period);
         }
 
+        if ($request->filled('periods')) {
+            $query->whereIn('period', (array) $request->periods);
+        }
+
         if ($request->filled('checklist_ids')) {
             $query->whereIn('id', $request->checklist_ids);
         }

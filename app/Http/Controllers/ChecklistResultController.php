@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Traits\ApiResponser;
 use Illuminate\Http\Request;
 use App\Http\Requests\ChecklistResultRequest;
+use App\Models\Checklist;
 use App\Models\ChecklistResult;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -103,6 +104,15 @@ class ChecklistResultController extends Controller
         if ($request->filled('started_at') && $request->filled('ended_at')) {
             $query->where('ended_at', '>=', $request->started_at)
                   ->where('started_at', '<=', $request->ended_at);
+        }
+
+        if ($request->filled('periods')) {
+            $checklistIds = Checklist::query()
+                ->where('tenant_id', $request->tenant_id)
+                ->whereIn('period', $request->periods)
+                ->pluck('id');
+
+            $query->whereIn('checklist_id', $checklistIds);
         }
 
         if ($request->filled('checklist_ids')) {
