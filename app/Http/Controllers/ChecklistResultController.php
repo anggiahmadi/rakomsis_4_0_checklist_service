@@ -92,6 +92,43 @@ class ChecklistResultController extends Controller
 
         if ($request->data_type == 'softdelete') $query->onlyTrashed();
 
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('employee_id')) {
+            $query->where('employee_id', $request->employee_id);
+        }
+
+        if ($request->filled('started_at') && $request->filled('ended_at')) {
+            $query->where('ended_at', '>=', $request->started_at)
+                  ->where('started_at', '<=', $request->ended_at);
+        }
+
+        if ($request->filled('checklist_ids')) {
+            $query->whereIn('checklist_id', $request->checklist_ids);
+        }
+
+        if ($request->filled('employee_ids')) {
+            $query->whereIn('employee_id', $request->employee_ids);
+        }
+
+        if ($request->filled('asset_ids')) {
+            $query->whereIn('asset_id', $request->asset_ids);
+        }
+
+        if ($request->filled('room_ids')) {
+            $query->whereIn('room_id', $request->room_ids);
+        }
+
+        if ($request->filled('floor_ids')) {
+            $query->whereIn('floor_id', $request->floor_ids);
+        }
+
+        if ($request->filled('location_ids')) {
+            $query->whereIn('location_id', $request->location_ids);
+        }
+
         $keyword = $request->input('search.value');
 
         if ($keyword) {
