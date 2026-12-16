@@ -178,7 +178,7 @@ class ChecklistResultRequest extends FormRequest
 
         $data = [
             'tenant_id' => $checklistResult->tenant_id,
-            'source' => 'checklist_result',
+            'source' => 'checklist_results',
             'source_id' => $checklistResult->id
         ];
 
@@ -187,7 +187,7 @@ class ChecklistResultRequest extends FormRequest
 
             $checklistResult->is_checked = true;
 
-            if ($checklistResult->need_approval) {
+            if ($checklistResult->need_approval && $checklistResult->status == 'posted') {
                 $checklistResult->is_finished = false;
 
                 $approvalResponse = (object) $this->performRequest('POST', '/api/document_workflow_activities', [
@@ -242,7 +242,69 @@ class ChecklistResultRequest extends FormRequest
 
     public function update(ChecklistResult $checklistResult)
     {
-        $checklistResult->update($this->validated());
+        $checklistResult->update($this->all());
+
+        $this->baseUri = config('services.files.base_uri');
+
+        $this->secret = config('services.files.secret');
+
+        $this->merge([
+            'source' => 'checklist_results',
+            'source_id' => $checklistResult->id
+        ]);
+
+        try {
+            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $checklistResult->custom_form_id, $this->all());
+
+            $checklistResult->is_checked = true;
+
+            if ($checklistResult->need_approval && $checklistResult->status == 'posted') {
+                $checklistResult->is_finished = false;
+
+                $approvalResponse = (object) $this->performRequest('POST', '/api/document_workflow_activities', [
+                    'tenant_id' => $checklistResult->tenant_id,
+                    'type' => 'approval',
+                    'source' => 'checklist_results',
+                    'source_id' => $checklistResult->id
+                ]);
+
+                if ($approvalResponse->status_code !== 200) {
+                    $checklistResult->is_finished = true;
+
+                    Log::error('Approval request failed.', [
+                        'tenant_id' => $checklistResult->tenant_id,
+                        'checklist_result_id' => $checklistResult->id,
+                        'custom_form_id' => $checklistResult->custom_form_id,
+                        'status' => $approvalResponse->status_code,
+                    ]);
+
+                    throw new HttpException(502, 'The approval request failed.');
+                }
+            } else {
+                $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
+            }
+
+            $checklistResult->save();
+        } catch (GuzzleException $exception) {
+            Log::error('Custom form link could not be confirmed.', [
+                'tenant_id' => $checklistResult->tenant_id,
+                'checklist_result_id' => $checklistResult->id,
+                'custom_form_id' => $checklistResult->custom_form_id,
+                'exception' => $exception,
+            ]);
+            throw new HttpException(502, 'The checklist result was created, but its custom form link could not be confirmed.', $exception);
+        }
+
+        if ($response->status_code !== 200) {
+            Log::error('Custom form link failed.', [
+                'tenant_id' => $checklistResult->tenant_id,
+                'checklist_result_id' => $checklistResult->id,
+                'custom_form_id' => $checklistResult->custom_form_id,
+                'status' => $response->status_code,
+            ]);
+
+            throw new HttpException(502, 'The checklist result was created, but its custom form link failed.');
+        }
 
         return $checklistResult;
     }

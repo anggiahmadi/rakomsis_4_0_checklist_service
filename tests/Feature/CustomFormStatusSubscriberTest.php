@@ -21,7 +21,7 @@ beforeEach(function () {
     $this->event = [
         'custom_form_id' => 91,
         'data' => [
-            'id' => 91, 'tenant_id' => 1, 'source' => 'checklist_result',
+            'id' => 91, 'tenant_id' => 1, 'source' => 'checklist_results',
             'source_id' => $this->resultId, 'form_template_id' => 42, 'status' => 'posted',
         ],
     ];
