@@ -183,7 +183,7 @@ class ChecklistResultRequest extends FormRequest
         ];
 
         try {
-            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $this->all());
+            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
 
             $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
 
