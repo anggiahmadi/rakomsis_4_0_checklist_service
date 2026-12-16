@@ -192,6 +192,9 @@ class ChecklistTargetController extends Controller
             ->select([
                 'checklist_target_details.checklist_id',
                 'checklists.form_template_id',
+                'checklist_target_details.asset_id',
+                'checklist_target_details.room_id',
+                'checklist_target_details.floor_id',
                 'checklist_target_details.location_id',
                 'checklist_target_details.allotment',
                 'checklist_target_details.allotment_code',
