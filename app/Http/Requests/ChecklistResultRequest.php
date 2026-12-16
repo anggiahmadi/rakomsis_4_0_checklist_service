@@ -183,35 +183,9 @@ class ChecklistResultRequest extends FormRequest
         ];
 
         try {
-            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $data);
+            $response = (object) $this->performRequest('PUT', '/api/custom_forms/' . $this->custom_form_id, $this->all());
 
-            $checklistResult->is_checked = true;
-
-            if ($checklistResult->need_approval && $checklistResult->status == 'posted') {
-                $checklistResult->is_finished = false;
-
-                $approvalResponse = (object) $this->performRequest('POST', '/api/document_workflow_activities', [
-                    'tenant_id' => $checklistResult->tenant_id,
-                    'type' => 'approval',
-                    'source' => 'checklist_results',
-                    'source_id' => $checklistResult->id
-                ]);
-
-                if ($approvalResponse->status_code !== 200) {
-                    $checklistResult->is_finished = true;
-
-                    Log::error('Approval request failed.', [
-                        'tenant_id' => $checklistResult->tenant_id,
-                        'checklist_result_id' => $checklistResult->id,
-                        'custom_form_id' => $checklistResult->custom_form_id,
-                        'status' => $approvalResponse->status_code,
-                    ]);
-
-                    throw new HttpException(502, 'The approval request failed.');
-                }
-            } else {
-                $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
-            }
+            $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
 
             $checklistResult->save();
         } catch (GuzzleException $exception) {
@@ -258,31 +232,7 @@ class ChecklistResultRequest extends FormRequest
 
             $checklistResult->is_checked = true;
 
-            if ($checklistResult->need_approval && $checklistResult->status == 'posted') {
-                $checklistResult->is_finished = false;
-
-                $approvalResponse = (object) $this->performRequest('POST', '/api/document_workflow_activities', [
-                    'tenant_id' => $checklistResult->tenant_id,
-                    'type' => 'approval',
-                    'source' => 'checklist_results',
-                    'source_id' => $checklistResult->id
-                ]);
-
-                if ($approvalResponse->status_code !== 200) {
-                    $checklistResult->is_finished = true;
-
-                    Log::error('Approval request failed.', [
-                        'tenant_id' => $checklistResult->tenant_id,
-                        'checklist_result_id' => $checklistResult->id,
-                        'custom_form_id' => $checklistResult->custom_form_id,
-                        'status' => $approvalResponse->status_code,
-                    ]);
-
-                    throw new HttpException(502, 'The approval request failed.');
-                }
-            } else {
-                $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
-            }
+            $checklistResult->is_finished = ($checklistResult->status == 'posted') ? true : false;
 
             $checklistResult->save();
         } catch (GuzzleException $exception) {
