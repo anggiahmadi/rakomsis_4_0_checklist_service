@@ -235,44 +235,72 @@ class ChecklistTargetController extends Controller
     {
         $request->validate([
             'tenant_id' => 'required|integer',
-            'code' => 'required|string',
+            'checklist_target_id' => 'required|integer',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
             'location_ids' => 'required|array',
             'checklist_ids' => 'nullable|array',
+            'allotment_code' => 'nullable|string',
+            'total_holiday' => 'nullable|integer|min:0',
         ]);
+
+        $startedAt = Carbon::parse($request->started_at)->startOfDay()->toDateTimeString();
+        $endedAt = Carbon::parse($request->ended_at)->endOfDay()->toDateTimeString();
+        $occurrences = $this->checklistPeriodOccurrences($startedAt, $endedAt, $request->total_holiday);
 
         $targets = DB::table('checklist_target_details as ctd')
             ->join('checklist_targets as ct', 'ctd.checklist_target_id', 'ct.id')
+            ->join('checklists as c', 'c.id', 'ctd.checklist_id')
             ->where('ctd.tenant_id', $request->tenant_id)
             ->whereIn('ctd.location_id', $request->location_ids)
-            ->where('ct.code', $request->code)
-            ->where('ct.started_at', '<=', $request->ended_at)
-            ->where('ct.ended_at', '>=', $request->started_at);
+            ->where('ct.id', $request->checklist_target_id)
+            ->where('ct.started_at', '<=', $endedAt)
+            ->where('ct.ended_at', '>=', Carbon::parse($startedAt)->toDateString())
+            ->whereNull('ct.deleted_at')
+            ->whereNull('c.deleted_at');
 
         $results = DB::table('checklist_results as cr')
             ->where('cr.tenant_id', $request->tenant_id)
             ->whereIn('cr.location_id', $request->location_ids)
-            ->where('cr.started_at', '<=', $request->ended_at)
-            ->where('cr.ended_at', '>=', $request->started_at);
+            ->where('cr.started_at', '<=', $endedAt)
+            ->where('cr.ended_at', '>=', Carbon::parse($startedAt)->toDateString())
+            ->whereNull('cr.deleted_at');
 
-        if ($request->has('checklist_ids')) {
-            $targets = $targets->whereIn('ctd.checklist_id', $request->checklist_ids);
-
-            $results = $results->whereIn('cr.checklist_id', $request->checklist_ids);
+        if ($request->filled('checklist_ids')) {
+            $targets->whereIn('ctd.checklist_id', $request->checklist_ids);
+            $results->whereIn('cr.checklist_id', $request->checklist_ids);
         }
 
-        if ($request->has('allotment_code')) {
-            $targets = $targets->where('ct.allotment_code', $request->allotment_code);
-
-            $results = $results->where('cr.allotment_code', $request->allotment_code);
+        if ($request->filled('allotment_code')) {
+            $targets->where('ctd.allotment_code', $request->allotment_code);
+            $results->where('cr.allotment_code', $request->allotment_code);
         }
 
-        $data['targets'] = $targets->count();
+        $target = (int) $targets->selectRaw($this->checklistTargetSum($occurrences))
+            ->first()->total_target_checklist;
 
-        $data['results'] = $results->count();
+        $result = $results->selectRaw('
+            COUNT(cr.id) as total_checklist,
+            COALESCE(SUM(CASE WHEN cr.is_finished = 1 THEN 1 ELSE 0 END), 0) as total_finish,
+            COALESCE(SUM(CASE WHEN cr.is_checked = 0 THEN 1 ELSE 0 END), 0) as total_not_finish,
+            COALESCE(SUM(CASE WHEN cr.is_checked = 1 AND cr.need_approval = 1 AND cr.approved_by IS NULL THEN 1 ELSE 0 END), 0) as total_need_approval
+        ')->first();
 
-        return $this->successResponse($data);
+        $finished = (int) $result->total_finish;
+        $notFinished = (int) $result->total_not_finish;
+
+        return $this->successResponse([
+            'total_targets' => $target,
+            'total_finished' => $finished,
+            'total_not_finished' => $notFinished,
+            'total_target_checklist' => $target,
+            'total_finish' => $finished,
+            'total_not_finish' => $notFinished,
+            'total_need_approval' => (int) $result->total_need_approval,
+            'total_checklist' => (int) $result->total_checklist,
+            'total_remaining_target' => max($target - $finished, 0),
+            'achievement_percentage' => $target > 0 ? round($finished / $target * 100, 2) : 0,
+        ]);
     }
 
     public function resumePerPeriod(Request $request)
@@ -290,60 +318,7 @@ class ChecklistTargetController extends Controller
 
         $startedAt = date('Y-m-d 00:00:00', strtotime($request->started_at));
         $endedAt = date('Y-m-d 23:59:59', strtotime($request->ended_at));
-
-        // --- Period calculations, done ONCE in PHP (not per row) to keep the query fast ---
-        $periodStart = Carbon::parse($startedAt);
-        $periodEnd   = Carbon::parse($endedAt);
-
-        $totalDays     = $periodStart->diffInDays($periodEnd); // inclusive day count
-        $totalMonths   = ($totalDays < $periodStart->daysInMonth) ? 1 : round($totalDays / $periodStart->daysInMonth); // proportional to the month's length
-        $totalQuarters = ($totalDays < 90) ? 1 : round($totalDays / 90); // approximate quarter length
-        $totalHalfYears = ($totalDays < 182) ? 1 : round($totalDays / 182); // approximate half-year length
-        $totalYears    = ($totalDays < 365) ? 1 : round($totalDays / 365); // approximate year
-
-        $totalMondays = 0;
-        $totalTuesdays = 0;
-        $totalWednesdays = 0;
-        $totalThursdays = 0;
-        $totalFridays = 0;
-        $totalSaturdays = 0;
-        $totalSundays = 0;
-
-        $totalHolidays = 0;
-
-        foreach (CarbonPeriod::create($periodStart, $periodEnd) as $date) {
-            if ($date->isWeekend()) {
-                $totalHolidays++;
-            }
-
-            if ($date->isMonday())    { $totalMondays++; }
-            if ($date->isTuesday())   { $totalTuesdays++; }
-            if ($date->isWednesday()) { $totalWednesdays++; }
-            if ($date->isThursday())  { $totalThursdays++; }
-            if ($date->isFriday())    { $totalFridays++; }
-            if ($date->isSaturday())  { $totalSaturdays++;}
-            if ($date->isSunday())    { $totalSundays++;}
-        }
-
-        $totalWeeks = round(
-            max([
-                $totalMondays,
-                $totalTuesdays,
-                $totalWednesdays,
-                $totalThursdays,
-                $totalFridays,
-                $totalSaturdays,
-                $totalSundays
-            ]), 0
-        );
-
-        $totalTwoWeeks = ($totalWeeks == 0) ? 0 : ceil($totalWeeks / 2);
-
-        $totalHolidays += $request->total_holiday; // Initialize total holidays from request
-
-        $totalWeekdays = round($totalDays - $totalSaturdays - $totalSundays - $totalHolidays);
-
-        $totalTwoMonths = ceil($totalMonths / 2);
+        $occurrences = $this->checklistPeriodOccurrences($startedAt, $endedAt, $request->total_holiday);
 
         // Target: sum of every checklist_target_details row x checklist quantity x occurrences in the period
         $targets = DB::table('checklist_target_details as ctd')
@@ -357,23 +332,7 @@ class ChecklistTargetController extends Controller
             ->groupBy('c.period')
             ->select([
                 'c.period',
-                DB::raw("
-                    COALESCE(SUM(
-                        c.quantity *
-                        CASE c.period
-                            WHEN 'hour'       THEN $totalWeekdays
-                            WHEN 'day'        THEN $totalWeekdays
-                            WHEN 'week'       THEN $totalWeeks
-                            WHEN 'two weeks'  THEN $totalTwoWeeks
-                            WHEN 'month'      THEN $totalMonths
-                            WHEN 'two months' THEN $totalTwoMonths
-                            WHEN 'quarter'    THEN $totalQuarters
-                            WHEN 'half year'  THEN $totalHalfYears
-                            WHEN 'year'       THEN $totalYears
-                            ELSE 1
-                        END
-                    ), 0) as total_target_checklist
-                "),
+                DB::raw($this->checklistTargetSum($occurrences)),
             ]);
 
         // Result: checklist_results generated inside the requested period
@@ -423,5 +382,57 @@ class ChecklistTargetController extends Controller
         });
 
         return $this->successResponse($data);
+    }
+
+    private function checklistPeriodOccurrences(string $startedAt, string $endedAt, ?int $totalHoliday = 0): array
+    {
+        $periodStart = Carbon::parse($startedAt);
+        $periodEnd = Carbon::parse($endedAt);
+        $totalDays = (int) $periodStart->copy()->startOfDay()->diffInDays($periodEnd->copy()->startOfDay()) + 1;
+        $totalMonths = ($totalDays < $periodStart->daysInMonth) ? 1 : round($totalDays / $periodStart->daysInMonth);
+        $weekdays = array_fill(0, 7, 0);
+        $weekends = 0;
+
+        foreach (CarbonPeriod::create($periodStart, $periodEnd) as $date) {
+            $weekdays[$date->dayOfWeek]++;
+
+            if ($date->isWeekend()) {
+                $weekends++;
+            }
+        }
+
+        $weeks = max($weekdays);
+
+        return [
+            'weekdays' => max($totalDays - $weekends - ($totalHoliday ?? 0), 0),
+            'weeks' => $weeks,
+            'two_weeks' => $weeks === 0 ? 0 : ceil($weeks / 2),
+            'months' => $totalMonths,
+            'two_months' => ceil($totalMonths / 2),
+            'quarters' => $totalDays < 90 ? 1 : round($totalDays / 90),
+            'half_years' => $totalDays < 182 ? 1 : round($totalDays / 182),
+            'years' => $totalDays < 365 ? 1 : round($totalDays / 365),
+        ];
+    }
+
+    private function checklistTargetSum(array $occurrences): string
+    {
+        return "
+            COALESCE(SUM(
+                c.quantity *
+                CASE c.period
+                    WHEN 'hour'       THEN {$occurrences['weekdays']}
+                    WHEN 'day'        THEN {$occurrences['weekdays']}
+                    WHEN 'week'       THEN {$occurrences['weeks']}
+                    WHEN 'two weeks'  THEN {$occurrences['two_weeks']}
+                    WHEN 'month'      THEN {$occurrences['months']}
+                    WHEN 'two months' THEN {$occurrences['two_months']}
+                    WHEN 'quarter'    THEN {$occurrences['quarters']}
+                    WHEN 'half year'  THEN {$occurrences['half_years']}
+                    WHEN 'year'       THEN {$occurrences['years']}
+                    ELSE 1
+                END
+            ), 0) as total_target_checklist
+        ";
     }
 }
