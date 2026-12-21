@@ -11,6 +11,7 @@ use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Yajra\DataTables\Facades\DataTables;
 
 class ChecklistTargetController extends Controller
@@ -233,26 +234,44 @@ class ChecklistTargetController extends Controller
 
     public function getCountTargetResults(Request $request)
     {
+        $batch = $request->has('regionals') || $request->has('data');
+
         $request->validate([
             'tenant_id' => 'required|integer',
             'checklist_target_id' => 'required|integer',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
-            'location_ids' => 'required|array',
+            'location_ids' => [Rule::requiredIf(!$batch), 'array'],
             'checklist_ids' => 'nullable|array',
             'allotment_code' => 'nullable|string',
             'total_holiday' => 'nullable|integer|min:0',
+            'regionals' => 'sometimes|array',
+            'regionals.*.id' => 'required|integer',
+            'regionals.*.location_ids' => 'present|array',
+            'regionals.*.location_ids.*' => 'integer',
+            'data' => 'sometimes|array',
+            'data.*.id' => 'required|integer',
+            'data.*.location_ids' => 'present|array',
+            'data.*.location_ids.*' => 'integer',
         ]);
 
         $startedAt = Carbon::parse($request->started_at)->startOfDay()->toDateTimeString();
         $endedAt = Carbon::parse($request->ended_at)->endOfDay()->toDateTimeString();
         $occurrences = $this->checklistPeriodOccurrences($startedAt, $endedAt, $request->total_holiday);
+        $entries = $batch ? $request->input($request->has('regionals') ? 'regionals' : 'data') : null;
+        $locationIds = $batch
+            ? collect($entries)->pluck('location_ids')->flatten()->filter(fn ($id) => $id !== null)->unique()->values()->all()
+            : $request->location_ids;
+
+        if ($batch && $locationIds === []) {
+            return $this->successResponse(collect($entries)->map(fn ($entry) => array_replace($entry, $this->checklistCountSummary(0, null)))->values()->all());
+        }
 
         $targets = DB::table('checklist_target_details as ctd')
             ->join('checklist_targets as ct', 'ctd.checklist_target_id', 'ct.id')
             ->join('checklists as c', 'c.id', 'ctd.checklist_id')
             ->where('ctd.tenant_id', $request->tenant_id)
-            ->whereIn('ctd.location_id', $request->location_ids)
+            ->whereIn('ctd.location_id', $locationIds)
             ->where('ct.id', $request->checklist_target_id)
             ->where('ct.started_at', '<=', $endedAt)
             ->where('ct.ended_at', '>=', Carbon::parse($startedAt)->toDateString())
@@ -261,7 +280,7 @@ class ChecklistTargetController extends Controller
 
         $results = DB::table('checklist_results as cr')
             ->where('cr.tenant_id', $request->tenant_id)
-            ->whereIn('cr.location_id', $request->location_ids)
+            ->whereIn('cr.location_id', $locationIds)
             ->where('cr.started_at', '<=', $endedAt)
             ->where('cr.ended_at', '>=', Carbon::parse($startedAt)->toDateString())
             ->whereNull('cr.deleted_at');
@@ -276,31 +295,58 @@ class ChecklistTargetController extends Controller
             $results->where('cr.allotment_code', $request->allotment_code);
         }
 
-        $target = (int) $targets->selectRaw($this->checklistTargetSum($occurrences))
-            ->first()->total_target_checklist;
-
-        $result = $results->selectRaw('
+        $targets->selectRaw($this->checklistTargetSum($occurrences));
+        $results->selectRaw('
             COUNT(cr.id) as total_checklist,
             COALESCE(SUM(CASE WHEN cr.is_finished = 1 THEN 1 ELSE 0 END), 0) as total_finish,
             COALESCE(SUM(CASE WHEN cr.is_checked = 0 THEN 1 ELSE 0 END), 0) as total_not_finish,
             COALESCE(SUM(CASE WHEN cr.is_checked = 1 AND cr.need_approval = 1 AND cr.approved_by IS NULL THEN 1 ELSE 0 END), 0) as total_need_approval
-        ')->first();
+        ');
 
-        $finished = (int) $result->total_finish;
-        $notFinished = (int) $result->total_not_finish;
+        if (!$batch) {
+            return $this->successResponse($this->checklistCountSummary(
+                $targets->first()->total_target_checklist,
+                $results->first()
+            ));
+        }
 
-        return $this->successResponse([
+        $targetsByLocation = $targets->addSelect('ctd.location_id')->groupBy('ctd.location_id')->get()->keyBy('location_id');
+        $resultsByLocation = $results->addSelect('cr.location_id')->groupBy('cr.location_id')->get()->keyBy('location_id');
+
+        $data = collect($entries)->map(function ($entry) use ($targetsByLocation, $resultsByLocation) {
+            $ids = collect($entry['location_ids'])->unique();
+            $target = $ids->sum(fn ($id) => (int) data_get($targetsByLocation->get($id), 'total_target_checklist', 0));
+            $result = (object) [
+                'total_checklist' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_checklist', 0)),
+                'total_finish' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_finish', 0)),
+                'total_not_finish' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_not_finish', 0)),
+                'total_need_approval' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_need_approval', 0)),
+            ];
+
+            return array_replace($entry, $this->checklistCountSummary($target, $result));
+        })->values()->all();
+
+        return $this->successResponse($data);
+    }
+
+    private function checklistCountSummary($target, $result): array
+    {
+        $target = (int) $target;
+        $finished = (int) data_get($result, 'total_finish', 0);
+        $notFinished = (int) data_get($result, 'total_not_finish', 0);
+
+        return [
             'total_targets' => $target,
             'total_finished' => $finished,
             'total_not_finished' => $notFinished,
             'total_target_checklist' => $target,
             'total_finish' => $finished,
             'total_not_finish' => $notFinished,
-            'total_need_approval' => (int) $result->total_need_approval,
-            'total_checklist' => (int) $result->total_checklist,
+            'total_need_approval' => (int) data_get($result, 'total_need_approval', 0),
+            'total_checklist' => (int) data_get($result, 'total_checklist', 0),
             'total_remaining_target' => max($target - $finished, 0),
             'achievement_percentage' => $target > 0 ? round($finished / $target * 100, 2) : 0,
-        ]);
+        ];
     }
 
     public function resumePerPeriod(Request $request)
@@ -311,10 +357,14 @@ class ChecklistTargetController extends Controller
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
             'total_holiday' => 'nullable|integer',
-            'location_ids' => 'required|array',
+            'location_ids' => 'present|array',
             'checklist_ids' => 'nullable|array',
             'allotment_code' => 'nullable|string',
         ]);
+
+        if ($request->location_ids === []) {
+            return $this->successResponse([]);
+        }
 
         $startedAt = date('Y-m-d 00:00:00', strtotime($request->started_at));
         $endedAt = date('Y-m-d 23:59:59', strtotime($request->ended_at));

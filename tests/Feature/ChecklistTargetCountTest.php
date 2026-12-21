@@ -136,3 +136,77 @@ test('same-day targets count once and zero targets still return results', functi
         ->assertJsonPath('data.total_finished', 1)
         ->assertJsonPath('data.achievement_percentage', 0);
 });
+
+test('regional batches reuse grouped target and result queries and preserve each entry', function () {
+    $target = ChecklistTarget::create([
+        'tenant_id' => 1, 'code' => 'T1', 'name' => 'Target',
+        'started_at' => '2026-01-05', 'ended_at' => '2026-01-09',
+    ]);
+    $daily = countTargetChecklist('C1', 'day', 2);
+    countTargetDetail($target, $daily, 'L3', 3);
+    countTargetDetail($target, $daily, 'L4', 4);
+    countTargetResult($daily, ['location_id' => 3, 'is_checked' => true, 'is_finished' => true]);
+    countTargetResult($daily, ['location_id' => 4, 'is_checked' => false]);
+
+    $queries = [];
+    DB::listen(function ($query) use (&$queries) {
+        if (str_contains($query->sql, 'group by')) {
+            $queries[] = $query->sql;
+        }
+    });
+
+    $payload = countTargetQuery($target);
+    unset($payload['location_ids']);
+    $payload['regionals'] = [
+        ['id' => 7, 'code' => 'A01', 'name' => 'Regional 1', 'location_ids' => [3, 4, 3]],
+        ['id' => 8, 'code' => 'A02', 'name' => 'Regional 2', 'location_ids' => [3]],
+        ['id' => 9, 'code' => 'A03', 'name' => 'Empty', 'location_ids' => []],
+    ];
+
+    $response = $this->call('GET', '/api/checklist_targets_count_results', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+    ], json_encode($payload))->assertOk();
+
+    $rows = $response->json('data');
+    expect($rows)->toHaveCount(3)
+        ->and($rows[0]['location_ids'])->toBe([3, 4, 3])
+        ->and($rows[0]['total_targets'])->toBe(20)
+        ->and($rows[0]['total_finished'])->toBe(1)
+        ->and($rows[0]['total_not_finished'])->toBe(1)
+        ->and($rows[0]['total_checklist'])->toBe(2)
+        ->and($rows[0]['total_remaining_target'])->toBe(19)
+        ->and($rows[1]['total_targets'])->toBe(10)
+        ->and($rows[1]['total_finished'])->toBe(1)
+        ->and($rows[2]['total_targets'])->toBe(0)
+        ->and($rows[2]['total_checklist'])->toBe(0)
+        ->and($queries)->toHaveCount(2);
+});
+
+test('empty regional batches return an empty array without location ids', function () {
+    $target = ChecklistTarget::create([
+        'tenant_id' => 1, 'code' => 'T1', 'name' => 'Target',
+        'started_at' => '2026-01-05', 'ended_at' => '2026-01-09',
+    ]);
+    $payload = countTargetQuery($target);
+    unset($payload['location_ids']);
+    $payload['regionals'] = [];
+
+    $this->call('GET', '/api/checklist_targets_count_results', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+    ], json_encode($payload))->assertOk()->assertJsonPath('data', []);
+});
+
+test('resume per period accepts an empty list of locations', function () {
+    $target = ChecklistTarget::create([
+        'tenant_id' => 1, 'code' => 'T1', 'name' => 'Target',
+        'started_at' => '2026-01-05', 'ended_at' => '2026-01-09',
+    ]);
+    $payload = countTargetQuery($target, ['location_ids' => []]);
+
+    $this->call('GET', '/api/checklist_targets_resume_per_period', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+    ], json_encode($payload))->assertOk()->assertJsonPath('data', []);
+});
