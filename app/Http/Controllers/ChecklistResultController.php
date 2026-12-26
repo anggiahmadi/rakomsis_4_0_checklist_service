@@ -106,37 +106,44 @@ class ChecklistResultController extends Controller
                   ->where('started_at', '<=', $request->ended_at);
         }
 
-        if ($request->filled('periods')) {
+        $periods = $this->listFilterValues($request, 'periods');
+        if ($periods !== []) {
             $checklistIds = Checklist::query()
                 ->where('tenant_id', $request->tenant_id)
-                ->whereIn('period', $request->periods)
+                ->whereIn('period', $periods)
                 ->pluck('id');
 
             $query->whereIn('checklist_id', $checklistIds);
         }
 
-        if ($request->filled('checklist_ids')) {
-            $query->whereIn('checklist_id', $request->checklist_ids);
+        $checklistIds = $this->listFilterValues($request, 'checklist_ids');
+        if ($checklistIds !== []) {
+            $query->whereIn('checklist_id', $checklistIds);
         }
 
-        if ($request->filled('employee_ids')) {
-            $query->whereIn('employee_id', $request->employee_ids);
+        $employeeIds = $this->listFilterValues($request, 'employee_ids');
+        if ($employeeIds !== []) {
+            $query->whereIn('employee_id', $employeeIds);
         }
 
-        if ($request->filled('asset_ids')) {
-            $query->whereIn('asset_id', $request->asset_ids);
+        $assetIds = $this->listFilterValues($request, 'asset_ids');
+        if ($assetIds !== []) {
+            $query->whereIn('asset_id', $assetIds);
         }
 
-        if ($request->filled('room_ids')) {
-            $query->whereIn('room_id', $request->room_ids);
+        $roomIds = $this->listFilterValues($request, 'room_ids');
+        if ($roomIds !== []) {
+            $query->whereIn('room_id', $roomIds);
         }
 
-        if ($request->filled('floor_ids')) {
-            $query->whereIn('floor_id', $request->floor_ids);
+        $floorIds = $this->listFilterValues($request, 'floor_ids');
+        if ($floorIds !== []) {
+            $query->whereIn('floor_id', $floorIds);
         }
 
-        if ($request->filled('location_ids')) {
-            $query->whereIn('location_id', $request->location_ids);
+        $locationIds = $this->listFilterValues($request, 'location_ids');
+        if ($locationIds !== []) {
+            $query->whereIn('location_id', $locationIds);
         }
 
         $keyword = $request->input('search.value');
@@ -170,6 +177,34 @@ class ChecklistResultController extends Controller
         }
 
         return $query;
+    }
+
+    private function listFilterValues(object $request, string $key): array
+    {
+        $value = $request->input($key);
+
+        if (is_array($value)) {
+            return array_values($value);
+        }
+
+        if (! is_string($value)) {
+            return $value === null ? [] : [$value];
+        }
+
+        $value = trim($value);
+        if ($value === '') {
+            return [];
+        }
+
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) {
+            return array_values($decoded);
+        }
+
+        return array_values(array_filter(
+            array_map('trim', explode(',', $value)),
+            static fn (string $item): bool => $item !== '',
+        ));
     }
 
     public function datatables(Request $request)
