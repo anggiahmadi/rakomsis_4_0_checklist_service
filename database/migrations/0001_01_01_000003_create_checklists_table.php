@@ -18,7 +18,7 @@ return new class extends Migration
             $table->string('code');
             $table->string('name');
             $table->integer('quantity')->default(1);
-            $table->enum('period', ['hour', 'day', 'week', 'two weeks', 'month', 'two months', 'quarter', 'half year', 'year'])->default('day');
+            $table->enum('period', ['hour', 'day', 'week', 'two weeks', 'month', 'two months', 'quarter', 'half year', 'year', 'custom'])->default('day');
             $table->time('started_time_at')->nullable(); // Only show when period is hour
             $table->time('ended_time_at')->nullable(); // Only show when period is hour
             $table->boolean('mon')->default(true); // Only show when period is hour or day with condition generate checklist if value is true on specific day

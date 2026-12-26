@@ -156,16 +156,17 @@ class ChecklistTargetController extends Controller
             $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
         }
 
-        $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
-        $filterDetails = fn($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
+        // $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
 
-        if ($locationIds !== null) {
-            $query->whereHas('checklistTargetDetails', $filterDetails);
-        }
+        // $filterDetails = fn($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
 
-        $withDetails
-            ? $query->with(['checklistTargetDetails' => $filterDetails])
-            : $query->withCount(['checklistTargetDetails' => $filterDetails]);
+        // if ($locationIds !== null) {
+        //     $query->whereHas('checklistTargetDetails', $filterDetails);
+        // }
+
+        // $withDetails
+        //     ? $query->with(['checklistTargetDetails' => $filterDetails])
+        //     : $query->withCount(['checklistTargetDetails' => $filterDetails]);
 
         $keyword = $request->input('search.value');
 
