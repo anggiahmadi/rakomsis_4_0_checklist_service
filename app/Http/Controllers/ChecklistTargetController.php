@@ -114,41 +114,45 @@ class ChecklistTargetController extends Controller
         );
     }
 
-    public function getData(object $request)
+    public function getData(object $request,bool $withDetails = true)
     {
         $query = ChecklistTarget::query()->where('tenant_id', $request->tenant_id);
 
-        $query->with('checklistTargetDetails');
+    if ($request->data_type == 'softdelete') $query->onlyTrashed();
 
-        if ($request->data_type == 'softdelete') $query->onlyTrashed();
+    if ($request->has('get_active') && $request->get_active) {
+        $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
+    }
 
-        if ($request->has('get_active') && $request->get_active) {
-            $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
-        }
+    $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
+    $filterDetails = fn ($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
 
-        if ($request->has('location_ids') && is_array($request->location_ids)) {
-            $query->whereHas('checklistTargetDetails', fn ($q) => $q->whereIn('location_id', $request->location_ids))
-                ->with(['checklistTargetDetails' => fn ($q) => $q->whereIn('location_id', $request->location_ids)]);
-        }
+    if ($locationIds !== null) {
+        $query->whereHas('checklistTargetDetails', $filterDetails);
+    }
 
-        $keyword = $request->input('search.value');
+    $withDetails
+        ? $query->with(['checklistTargetDetails' => $filterDetails])
+        : $query->withCount(['checklistTargetDetails' => $filterDetails]);
 
-        if ($keyword) {
-            $query->where(function ($q) use ($keyword) {
-                $q->where('code', 'like', "%{$keyword}%")
-                    ->orWhere('name', 'like', "%{$keyword}%")
-                    ->orWhere('started_at', 'like', "%{$keyword}%")
-                    ->orWhere('ended_at', 'like', "%{$keyword}%");
-            });
-        }
+    $keyword = $request->input('search.value');
 
-        if ($request->filled('order_by') && $request->filled('sort_by')) {
-            $query->orderBy($request->order_by, $request->sort_by);
-        } else {
-            $query->orderBy('created_at', 'desc');
-        }
+    if ($keyword) {
+        $query->where(function ($q) use ($keyword) {
+            $q->where('code', 'like', "%{$keyword}%")
+                ->orWhere('name', 'like', "%{$keyword}%")
+                ->orWhere('started_at', 'like', "%{$keyword}%")
+                ->orWhere('ended_at', 'like', "%{$keyword}%");
+        });
+    }
 
-        return $query;
+    if ($request->filled('order_by') && $request->filled('sort_by')) {
+        $query->orderBy($request->order_by, $request->sort_by);
+    } else {
+        $query->orderBy('created_at', 'desc');
+    }
+
+    return $query;
     }
 
     public function getDetail(Request $request, ChecklistTarget $checklistTarget)
@@ -221,16 +225,21 @@ class ChecklistTargetController extends Controller
     }
 
     public function datatables(Request $request)
-    {
-        $query = $this->getData($request);
+{
+    $length = (int) $request->input('length', 20);
 
-        return DataTables::eloquent($query)
-            ->filterColumn('code', fn($q, $k) => $q->where('code', 'like', "%{$k}%"))
-            ->filterColumn('name', fn($q, $k) => $q->where('name', 'like', "%{$k}%"))
-            ->filterColumn('started_at', fn($q, $k) => $q->where('started_at', 'like', "%{$k}%"))
-            ->filterColumn('ended_at', fn($q, $k) => $q->where('ended_at', 'like', "%{$k}%"))
-            ->toJson();
-    }
+    $request->merge([
+        'start' => max((int) $request->input('start', 0), 0),
+        'length' => $length > 0 ? min($length, 100) : 20,
+    ]);
+
+    return DataTables::eloquent($this->getData($request, false))
+        ->filterColumn('code', fn($q, $k) => $q->where('code', 'like', "%{$k}%"))
+        ->filterColumn('name', fn($q, $k) => $q->where('name', 'like', "%{$k}%"))
+        ->filterColumn('started_at', fn($q, $k) => $q->where('started_at', 'like', "%{$k}%"))
+        ->filterColumn('ended_at', fn($q, $k) => $q->where('ended_at', 'like', "%{$k}%"))
+        ->toJson();
+}
 
     public function getCountTargetResults(Request $request)
     {
