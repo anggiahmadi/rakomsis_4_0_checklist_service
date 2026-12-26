@@ -17,18 +17,26 @@ use Yajra\DataTables\Facades\DataTables;
 class ChecklistTargetController extends Controller
 {
     use ApiResponser;
+
     /**
      * Display a listing of the resource.
      */
     public function index(Request $request)
     {
-        $query = $this->getData($request);
+        ini_set('memory_limit', '512M');
 
-        $request->has('page')
-            ? $query = $query->paginate($this->getPerPage($request->total_per_page))
-            : $query = $query->get();
+        $query = $this->getData($request, false)->withOnly([]);
 
-        return $this->successResponse($query);
+        $result = $request->has('page')
+            ? $query->paginate($this->getPerPage($request->total_per_page))
+            : $query->get();
+
+        $this->attachDetails(
+            $request->has('page') ? $result->getCollection() : $result,
+            is_array($request->location_ids) ? $request->location_ids : null
+        );
+
+        return $this->successResponse($result);
     }
 
     /**
@@ -42,30 +50,30 @@ class ChecklistTargetController extends Controller
     /**
      * Display the specified resource.
      */
-   public function show(string $id)
-{
-    ini_set('memory_limit', '512M');
+    public function show(string $id)
+    {
+        ini_set('memory_limit', '512M');
 
-    $checklistTarget = ChecklistTarget::findOrFail($id);
+        $checklistTarget = ChecklistTarget::findOrFail($id);
 
-    $details = ChecklistTargetDetail::query()
-        ->where('checklist_target_id', $checklistTarget->id)
-        ->toBase()
-        ->get();
+        $details = ChecklistTargetDetail::query()
+            ->where('checklist_target_id', $checklistTarget->id)
+            ->toBase()
+            ->get();
 
-    $checklists = DB::table('checklists')
-        ->whereIn('id', $details->pluck('checklist_id')->unique()->values())
-        ->whereNull('deleted_at')
-        ->select('id', 'code', 'name', 'period', 'quantity', 'form_template_id')
-        ->get()
-        ->keyBy('id');
+        $checklists = DB::table('checklists')
+            ->whereIn('id', $details->pluck('checklist_id')->unique()->values())
+            ->whereNull('deleted_at')
+            ->select('id', 'code', 'name', 'period', 'quantity', 'form_template_id')
+            ->get()
+            ->keyBy('id');
 
-    $details->each(fn ($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
+        $details->each(fn($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
 
-    $checklistTarget->setAttribute('checklist_target_details', $details);
+        $checklistTarget->setAttribute('checklist_target_details', $details);
 
-    return $this->successResponse($checklistTarget);
-}
+        return $this->successResponse($checklistTarget);
+    }
 
     /**
      * Update the specified resource in storage.
@@ -100,9 +108,11 @@ class ChecklistTargetController extends Controller
     public function restore(Request $request, string $id)
     {
         $request->validate(['tenant_id' => 'required|integer']);
+
         $checklistTarget = ChecklistTarget::onlyTrashed()
             ->where('tenant_id', $request->tenant_id)
             ->findOrFail($id);
+
         $checklistTarget->restore();
 
         return $this->successResponse($checklistTarget);
@@ -110,15 +120,19 @@ class ChecklistTargetController extends Controller
 
     public function getByCode(Request $request)
     {
+        ini_set('memory_limit', '512M');
+
         $request->validate([
             'tenant_id' => 'required',
             'code' => 'required'
         ]);
 
-        $data = ChecklistTarget::with('checklistTargetDetails')
+        $data = ChecklistTarget::query()
             ->where('tenant_id', $request->tenant_id)
             ->where('code', $request->code)
             ->first();
+
+        if ($data) $this->attachDetails(collect([$data]));
 
         return $this->successResponse($data);
     }
@@ -132,45 +146,45 @@ class ChecklistTargetController extends Controller
         );
     }
 
-    public function getData(object $request,bool $withDetails = true)
+    public function getData(object $request, bool $withDetails = true)
     {
         $query = ChecklistTarget::query()->where('tenant_id', $request->tenant_id);
 
-    if ($request->data_type == 'softdelete') $query->onlyTrashed();
+        if ($request->data_type == 'softdelete') $query->onlyTrashed();
 
-    if ($request->has('get_active') && $request->get_active) {
-        $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
-    }
+        if ($request->has('get_active') && $request->get_active) {
+            $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
+        }
 
-    $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
-    $filterDetails = fn ($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
+        $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
+        $filterDetails = fn($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
 
-    if ($locationIds !== null) {
-        $query->whereHas('checklistTargetDetails', $filterDetails);
-    }
+        if ($locationIds !== null) {
+            $query->whereHas('checklistTargetDetails', $filterDetails);
+        }
 
-    $withDetails
-        ? $query->with(['checklistTargetDetails' => $filterDetails])
-        : $query->withCount(['checklistTargetDetails' => $filterDetails]);
+        $withDetails
+            ? $query->with(['checklistTargetDetails' => $filterDetails])
+            : $query->withCount(['checklistTargetDetails' => $filterDetails]);
 
-    $keyword = $request->input('search.value');
+        $keyword = $request->input('search.value');
 
-    if ($keyword) {
-        $query->where(function ($q) use ($keyword) {
-            $q->where('code', 'like', "%{$keyword}%")
-                ->orWhere('name', 'like', "%{$keyword}%")
-                ->orWhere('started_at', 'like', "%{$keyword}%")
-                ->orWhere('ended_at', 'like', "%{$keyword}%");
-        });
-    }
+        if ($keyword) {
+            $query->where(function ($q) use ($keyword) {
+                $q->where('code', 'like', "%{$keyword}%")
+                    ->orWhere('name', 'like', "%{$keyword}%")
+                    ->orWhere('started_at', 'like', "%{$keyword}%")
+                    ->orWhere('ended_at', 'like', "%{$keyword}%");
+            });
+        }
 
-    if ($request->filled('order_by') && $request->filled('sort_by')) {
-        $query->orderBy($request->order_by, $request->sort_by);
-    } else {
-        $query->orderBy('created_at', 'desc');
-    }
+        if ($request->filled('order_by') && $request->filled('sort_by')) {
+            $query->orderBy($request->order_by, $request->sort_by);
+        } else {
+            $query->orderBy('created_at', 'desc');
+        }
 
-    return $query;
+        return $query;
     }
 
     public function getDetail(Request $request, ChecklistTarget $checklistTarget)
@@ -243,21 +257,21 @@ class ChecklistTargetController extends Controller
     }
 
     public function datatables(Request $request)
-{
-    $length = (int) $request->input('length', 20);
+    {
+        $length = (int) $request->input('length', 20);
 
-    $request->merge([
-        'start' => max((int) $request->input('start', 0), 0),
-        'length' => $length > 0 ? min($length, 100) : 20,
-    ]);
+        $request->merge([
+            'start' => max((int) $request->input('start', 0), 0),
+            'length' => $length > 0 ? min($length, 100) : 20,
+        ]);
 
-    return DataTables::eloquent($this->getData($request, false))
-        ->filterColumn('code', fn($q, $k) => $q->where('code', 'like', "%{$k}%"))
-        ->filterColumn('name', fn($q, $k) => $q->where('name', 'like', "%{$k}%"))
-        ->filterColumn('started_at', fn($q, $k) => $q->where('started_at', 'like', "%{$k}%"))
-        ->filterColumn('ended_at', fn($q, $k) => $q->where('ended_at', 'like', "%{$k}%"))
-        ->toJson();
-}
+        return DataTables::eloquent($this->getData($request, false))
+            ->filterColumn('code', fn($q, $k) => $q->where('code', 'like', "%{$k}%"))
+            ->filterColumn('name', fn($q, $k) => $q->where('name', 'like', "%{$k}%"))
+            ->filterColumn('started_at', fn($q, $k) => $q->where('started_at', 'like', "%{$k}%"))
+            ->filterColumn('ended_at', fn($q, $k) => $q->where('ended_at', 'like', "%{$k}%"))
+            ->toJson();
+    }
 
     public function getCountTargetResults(Request $request)
     {
@@ -287,11 +301,11 @@ class ChecklistTargetController extends Controller
         $occurrences = $this->checklistPeriodOccurrences($startedAt, $endedAt, $request->total_holiday);
         $entries = $batch ? $request->input($request->has('regionals') ? 'regionals' : 'data') : null;
         $locationIds = $batch
-            ? collect($entries)->pluck('location_ids')->flatten()->filter(fn ($id) => $id !== null)->unique()->values()->all()
+            ? collect($entries)->pluck('location_ids')->flatten()->filter(fn($id) => $id !== null)->unique()->values()->all()
             : $request->location_ids;
 
         if ($batch && $locationIds === []) {
-            return $this->successResponse(collect($entries)->map(fn ($entry) => array_replace($entry, $this->checklistCountSummary(0, null)))->values()->all());
+            return $this->successResponse(collect($entries)->map(fn($entry) => array_replace($entry, $this->checklistCountSummary(0, null)))->values()->all());
         }
 
         $targets = DB::table('checklist_target_details as ctd')
@@ -342,12 +356,12 @@ class ChecklistTargetController extends Controller
 
         $data = collect($entries)->map(function ($entry) use ($targetsByLocation, $resultsByLocation) {
             $ids = collect($entry['location_ids'])->unique();
-            $target = $ids->sum(fn ($id) => (int) data_get($targetsByLocation->get($id), 'total_target_checklist', 0));
+            $target = $ids->sum(fn($id) => (int) data_get($targetsByLocation->get($id), 'total_target_checklist', 0));
             $result = (object) [
-                'total_checklist' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_checklist', 0)),
-                'total_finish' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_finish', 0)),
-                'total_not_finish' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_not_finish', 0)),
-                'total_need_approval' => $ids->sum(fn ($id) => (int) data_get($resultsByLocation->get($id), 'total_need_approval', 0)),
+                'total_checklist' => $ids->sum(fn($id) => (int) data_get($resultsByLocation->get($id), 'total_checklist', 0)),
+                'total_finish' => $ids->sum(fn($id) => (int) data_get($resultsByLocation->get($id), 'total_finish', 0)),
+                'total_not_finish' => $ids->sum(fn($id) => (int) data_get($resultsByLocation->get($id), 'total_not_finish', 0)),
+                'total_need_approval' => $ids->sum(fn($id) => (int) data_get($resultsByLocation->get($id), 'total_need_approval', 0)),
             ];
 
             return array_replace($entry, $this->checklistCountSummary($target, $result));
@@ -511,5 +525,20 @@ class ChecklistTargetController extends Controller
                 END
             ), 0) as total_target_checklist
         ";
+    }
+
+    private function attachDetails($targets, ?array $locationIds = null): void
+    {
+        $details = ChecklistTargetDetail::query()
+            ->whereIn('checklist_target_id', $targets->pluck('id'))
+            ->when($locationIds !== null, fn($q) => $q->whereIn('location_id', $locationIds))
+            ->toBase()
+            ->get()
+            ->groupBy('checklist_target_id');
+
+        $targets->each(fn($target) => $target->setAttribute(
+            'checklist_target_details',
+            $details->get($target->id, collect())
+        ));
     }
 }
