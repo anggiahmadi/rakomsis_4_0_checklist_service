@@ -23,18 +23,11 @@ class ChecklistTargetController extends Controller
      */
     public function index(Request $request)
     {
-        ini_set('memory_limit', '512M');
-
-        $query = $this->getData($request, false)->withOnly([]);
+        $query = $this->getData($request);
 
         $result = $request->has('page')
             ? $query->paginate($this->getPerPage($request->total_per_page))
             : $query->get();
-
-        $this->attachDetails(
-            $request->has('page') ? $result->getCollection() : $result,
-            is_array($request->location_ids) ? $request->location_ids : null
-        );
 
         return $this->successResponse($result);
     }
@@ -146,7 +139,7 @@ class ChecklistTargetController extends Controller
         );
     }
 
-    public function getData(object $request, bool $withDetails = true)
+    public function getData(object $request)
     {
         $query = ChecklistTarget::query()->where('tenant_id', $request->tenant_id);
 
@@ -155,18 +148,6 @@ class ChecklistTargetController extends Controller
         if ($request->has('get_active') && $request->get_active) {
             $query->where('started_at', '<=', now())->where('ended_at', '>=', now());
         }
-
-        // $locationIds = is_array($request->location_ids) ? $request->location_ids : null;
-
-        // $filterDetails = fn($q) => $locationIds !== null ? $q->whereIn('location_id', $locationIds) : $q;
-
-        // if ($locationIds !== null) {
-        //     $query->whereHas('checklistTargetDetails', $filterDetails);
-        // }
-
-        // $withDetails
-        //     ? $query->with(['checklistTargetDetails' => $filterDetails])
-        //     : $query->withCount(['checklistTargetDetails' => $filterDetails]);
 
         $keyword = $request->input('search.value');
 
@@ -266,7 +247,7 @@ class ChecklistTargetController extends Controller
             'length' => $length > 0 ? min($length, 100) : 20,
         ]);
 
-        return DataTables::eloquent($this->getData($request, false))
+        return DataTables::eloquent($this->getData($request))
             ->filterColumn('code', fn($q, $k) => $q->where('code', 'like', "%{$k}%"))
             ->filterColumn('name', fn($q, $k) => $q->where('name', 'like', "%{$k}%"))
             ->filterColumn('started_at', fn($q, $k) => $q->where('started_at', 'like', "%{$k}%"))
