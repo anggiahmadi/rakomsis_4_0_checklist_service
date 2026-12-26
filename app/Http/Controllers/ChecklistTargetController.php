@@ -42,28 +42,27 @@ class ChecklistTargetController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Request $request, string $id)
+   public function show(string $id)
 {
+    ini_set('memory_limit', '512M');
+
     $checklistTarget = ChecklistTarget::findOrFail($id);
 
-    $locations = ChecklistTargetDetail::query()
+    $details = ChecklistTargetDetail::query()
         ->where('checklist_target_id', $checklistTarget->id)
-        ->selectRaw('location_id, COUNT(*) as total_details')
-        ->groupBy('location_id')
         ->toBase()
         ->get();
 
-    $checklistTarget->setAttribute('locations', $locations);
+    $checklists = DB::table('checklists')
+        ->whereIn('id', $details->pluck('checklist_id')->unique()->values())
+        ->whereNull('deleted_at')
+        ->select('id', 'code', 'name', 'period', 'quantity', 'form_template_id')
+        ->get()
+        ->keyBy('id');
 
-    if ($request->filled('location_id')) {
-        $details = ChecklistTargetDetail::query()
-            ->with('checklist:id,code,name,period,quantity')
-            ->where('checklist_target_id', $checklistTarget->id)
-            ->where('location_id', $request->integer('location_id'))
-            ->paginate(min($request->integer('per_page', 50), 100));
+    $details->each(fn ($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
 
-        $checklistTarget->setAttribute('details', $details);
-    }
+    $checklistTarget->setAttribute('checklist_target_details', $details);
 
     return $this->successResponse($checklistTarget);
 }
