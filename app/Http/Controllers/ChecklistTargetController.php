@@ -42,12 +42,31 @@ class ChecklistTargetController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id)
-    {
-        $checklistTarget = ChecklistTarget::with('checklistTargetDetails', 'checklistTargetDetails.checklist')->findOrFail($id);
+    public function show(Request $request, string $id)
+{
+    $checklistTarget = ChecklistTarget::findOrFail($id);
 
-        return $this->successResponse($checklistTarget);
+    $locations = ChecklistTargetDetail::query()
+        ->where('checklist_target_id', $checklistTarget->id)
+        ->selectRaw('location_id, COUNT(*) as total_details')
+        ->groupBy('location_id')
+        ->toBase()
+        ->get();
+
+    $checklistTarget->setAttribute('locations', $locations);
+
+    if ($request->filled('location_id')) {
+        $details = ChecklistTargetDetail::query()
+            ->with('checklist:id,code,name,period,quantity')
+            ->where('checklist_target_id', $checklistTarget->id)
+            ->where('location_id', $request->integer('location_id'))
+            ->paginate(min($request->integer('per_page', 50), 100));
+
+        $checklistTarget->setAttribute('details', $details);
     }
+
+    return $this->successResponse($checklistTarget);
+}
 
     /**
      * Update the specified resource in storage.
