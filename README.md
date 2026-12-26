@@ -40,6 +40,38 @@ Run the database migrations when deploying the checklist draft setting. The
 Checklist result periods also require the migration that adds `two months`.
 Rolling it back is blocked while any result uses that period.
 
+## Checklist target details
+
+`GET /api/checklist_targets/{id}` and `GET /api/checklist_targets-get-by-code`
+return `data.checklist_target_details` as a cursor paginator. The `data` field
+inside it holds only the current page; `next_cursor` and `prev_cursor` are
+opaque values to send back as `cursor`. Use `next_page_url` and `prev_page_url`
+when available; they are relative to the current API host. The by-code endpoint
+still requires `tenant_id` and `code`.
+
+`per_page` defaults to 50 and accepts 1-100; `total_per_page` is accepted as an
+alias. The order is by detail ID, and there is no offset or exact total. This
+avoids loading or counting 100,000+ rows per request and keeps navigation stable
+when details are inserted. The separate `data.location_ids` field contains the
+distinct location IDs across the entire target, not just the current page.
+Send `include_location_ids=0` to skip that distinct lookup when it is not needed;
+the gateway leaves it enabled to preserve its full location list. Run
+`php artisan migrate` to install the detail pagination indexes.
+
+`GET /api/checklist_targets/{id}/detail` also supports optional pagination.
+Without pagination parameters it keeps returning the existing `data` array.
+Send `per_page` (50 by default when `cursor` is present, maximum 100) to
+enable cursor pagination; `total_per_page` is an alias. The response is a
+paginator at `data`, with rows at `data.data` and `next_cursor`/`prev_cursor`
+or relative `next_page_url`/`prev_page_url` links. The required `location_id`,
+`period`, `started_at` and `ended_at` are preserved in these links.
+
+For clients that require page numbers and an exact total, send `page=1` (and
+optionally `per_page`). This uses offset pagination and is more expensive on
+deep pages; prefer cursor pagination for large targets and concurrent requests.
+`page` and `cursor` cannot be combined. Paginated rows include their detail
+`id`; the existing unpaginated row shape is unchanged.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

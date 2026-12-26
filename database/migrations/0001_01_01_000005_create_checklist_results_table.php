@@ -34,7 +34,7 @@ return new class extends Migration
             $table->string('location_name')->nullable();
             $table->enum('allotment', ['location', 'floor', 'room', 'asset']);
             $table->boolean('is_checked')->default(false);
-            $table->enum('period', ['hour', 'day', 'week', 'two weeks', 'month', 'quarter', 'half year', 'year'])->default('month');
+            $table->enum('period', ['hour', 'day', 'week', 'two weeks', 'month', 'two months', 'quarter', 'half year', 'year', 'custom'])->default('month');
             $table->dateTime('started_at');
             $table->dateTime('ended_at');
             $table->dateTime('filled_at')->nullable();
@@ -44,7 +44,6 @@ return new class extends Migration
             $table->boolean('has_abnormal_answer')->default(false);
             $table->boolean('is_overdue')->default(false);
             $table->boolean('need_approval')->default(false);
-            $table->boolean('has_save_to_draft')->default(false);
             $table->integer('total_reject')->default(0);
             $table->string('reject_reason')->nullable();
             $table->string('approved_by')->nullable();
@@ -55,7 +54,10 @@ return new class extends Migration
             $table->string('deleted_by')->nullable();
             $table->timestamps();
             $table->softDeletes();
-            $table->foreign('checklist_id')->references('id')->on('checklists');
+            $table->foreign('checklist_id')->references('id')->on('checklists');$table->index(
+                ['tenant_id', 'checklist_id', 'location_id', 'allotment', 'period', 'deleted_at', 'started_at', 'ended_at'],
+                'cr_detail_match_index'
+            );
         });
     }
 

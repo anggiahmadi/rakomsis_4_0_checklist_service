@@ -39,6 +39,7 @@ return new class extends Migration
             $table->timestamps();
             $table->foreign('checklist_target_id')->references('id')->on('checklist_targets')->onDelete('cascade');
             $table->foreign('checklist_id')->references('id')->on('checklists')->onDelete('cascade');
+            $table->index(['checklist_target_id', 'location_id', 'id'], 'ctd_target_location_id_index');
         });
     }
 

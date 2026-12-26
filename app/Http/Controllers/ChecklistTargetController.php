@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Yajra\DataTables\Facades\DataTables;
@@ -43,27 +44,11 @@ class ChecklistTargetController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id)
+    public function show(Request $request, string $id)
     {
-        ini_set('memory_limit', '512M');
-
         $checklistTarget = ChecklistTarget::findOrFail($id);
 
-        $details = ChecklistTargetDetail::query()
-            ->where('checklist_target_id', $checklistTarget->id)
-            ->toBase()
-            ->get();
-
-        $checklists = DB::table('checklists')
-            ->whereIn('id', $details->pluck('checklist_id')->unique()->values())
-            ->whereNull('deleted_at')
-            ->select('id', 'code', 'name', 'period', 'quantity', 'form_template_id')
-            ->get()
-            ->keyBy('id');
-
-        $details->each(fn($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
-
-        $checklistTarget->setAttribute('checklist_target_details', $details);
+        $this->attachDetails($checklistTarget, $request);
 
         return $this->successResponse($checklistTarget);
     }
@@ -113,8 +98,6 @@ class ChecklistTargetController extends Controller
 
     public function getByCode(Request $request)
     {
-        ini_set('memory_limit', '512M');
-
         $request->validate([
             'tenant_id' => 'required',
             'code' => 'required'
@@ -125,7 +108,7 @@ class ChecklistTargetController extends Controller
             ->where('code', $request->code)
             ->first();
 
-        if ($data) $this->attachDetails(collect([$data]));
+        if ($data) $this->attachDetails($data, $request);
 
         return $this->successResponse($data);
     }
@@ -176,8 +159,14 @@ class ChecklistTargetController extends Controller
             'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year',
             'started_at' => 'required|date',
             'ended_at' => 'required|date|gte:started_at',
+            'per_page' => 'sometimes|required|integer|min:1|max:100',
+            'total_per_page' => 'sometimes|required|integer|min:1|max:100',
+            'page' => 'sometimes|required|integer|min:1|prohibits:cursor',
+            'cursor' => $this->detailCursorRules('checklist_target_details.id'),
         ]);
 
+        $paginated = $request->hasAny(['page', 'per_page', 'total_per_page', 'cursor']);
+        $perPage = $request->integer('per_page', $request->integer('total_per_page', 50));
         $startedAt = Carbon::parse(date('Y-m-d 00:00:00', strtotime($request->started_at)));
 
         $endedAt = Carbon::parse(date('Y-m-d 23:59:59', strtotime($request->ended_at)));
@@ -233,9 +222,25 @@ class ChecklistTargetController extends Controller
             ->where('checklist_target_details.location_id', $request->location_id)
             ->where('checklists.period', $request->period)
             ->where($resultCount, '<', DB::raw('checklists.quantity'))
-            ->get();
+            ->orderBy('checklist_target_details.id');
 
-        return $this->successResponse($query);
+        if (!$paginated) {
+            return $this->successResponse($query->get());
+        }
+
+        $query->addSelect('checklist_target_details.id');
+        $parameters = array_merge($request->only(['location_id', 'period', 'started_at', 'ended_at', 'total_per_page']), [
+            'per_page' => $perPage,
+        ]);
+        $path = rtrim($request->getPathInfo(), '/');
+
+        if ($request->has('page')) {
+            $query = $query->paginate($perPage, ['*'], 'page', $request->integer('page'));
+        } else {
+            $query = $query->toBase()->cursorPaginate($perPage, ['*'], 'cursor', $request->input('cursor'));
+        }
+
+        return $this->successResponse($query->withPath($path)->appends($parameters));
     }
 
     public function datatables(Request $request)
@@ -509,18 +514,51 @@ class ChecklistTargetController extends Controller
         ";
     }
 
-    private function attachDetails($targets, ?array $locationIds = null): void
+    private function attachDetails(ChecklistTarget $target, Request $request): void
     {
-        $details = ChecklistTargetDetail::query()
-            ->whereIn('checklist_target_id', $targets->pluck('id'))
-            ->when($locationIds !== null, fn($q) => $q->whereIn('location_id', $locationIds))
-            ->toBase()
-            ->get()
-            ->groupBy('checklist_target_id');
+        $request->validate([
+            'per_page' => 'sometimes|required|integer|min:1|max:100',
+            'total_per_page' => 'sometimes|required|integer|min:1|max:100',
+            'include_location_ids' => 'sometimes|required|boolean',
+            'cursor' => $this->detailCursorRules(),
+        ]);
 
-        $targets->each(fn($target) => $target->setAttribute(
-            'checklist_target_details',
-            $details->get($target->id, collect())
-        ));
+        $perPage = $request->integer('per_page', $request->integer('total_per_page', 50));
+        $detailsQuery = ChecklistTargetDetail::query()->where('checklist_target_id', $target->id);
+
+        $details = (clone $detailsQuery)->orderBy('id')
+            ->toBase()
+            ->cursorPaginate($perPage, ['*'], 'cursor', $request->input('cursor'))
+            ->withPath(rtrim($request->getPathInfo(), '/'))
+            ->appends(array_merge($request->only(['tenant_id', 'code', 'include_location_ids']), ['per_page' => $perPage]));
+
+        $checklists = DB::table('checklists')
+            ->whereIn('id', $details->getCollection()->pluck('checklist_id')->unique()->values())
+            ->whereNull('deleted_at')
+            ->select('id', 'code', 'name', 'period', 'quantity', 'form_template_id')
+            ->get()
+            ->keyBy('id');
+
+        $details->getCollection()->each(fn($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
+
+        $target->setAttribute('checklist_target_details', $details);
+        if ($request->boolean('include_location_ids', true)) {
+            $target->setAttribute('location_ids', (clone $detailsQuery)->whereNotNull('location_id')
+                ->distinct()->orderBy('location_id')->pluck('location_id')->all());
+        }
+    }
+
+    private function detailCursorRules(string $key = 'id'): array
+    {
+        return ['sometimes', 'required', 'string', 'max:255', function ($attribute, $value, $fail) use ($key) {
+            $cursor = Cursor::fromEncoded($value);
+            $parameters = $cursor?->toArray();
+            $id = $parameters[$key] ?? null;
+
+            if (!$cursor || !(is_int($id) || (is_string($id) && ctype_digit($id))) || $id <= 0
+                || !is_bool($parameters['_pointsToNextItems'] ?? null)) {
+                $fail('The :attribute must be a valid detail cursor.');
+            }
+        }];
     }
 }

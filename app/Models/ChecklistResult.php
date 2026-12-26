@@ -39,7 +39,6 @@ class ChecklistResult extends Model
         'has_abnormal_answer',
         'is_overdue',
         'need_approval',
-        'has_save_to_draft',
         'total_reject',
         'reject_reason',
         'approved_by',
