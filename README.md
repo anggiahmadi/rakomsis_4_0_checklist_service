@@ -72,6 +72,12 @@ deep pages; prefer cursor pagination for large targets and concurrent requests.
 `page` and `cursor` cannot be combined. Paginated rows include their detail
 `id`; the existing unpaginated row shape is unchanged.
 
+For `day` and `hour`, a checklist is returned only if at least one date in the
+requested range is not a holiday and its weekday is enabled on the checklist.
+The gateway supplies `holiday_dates` (`YYYY-MM-DD`) for the authenticated
+tenant; direct checklist-service callers must supply this list if applicable.
+Other periods do not use weekday flags or holidays.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

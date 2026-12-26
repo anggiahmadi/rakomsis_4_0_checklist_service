@@ -154,6 +154,7 @@ class ChecklistTargetController extends Controller
 
     public function getDetail(Request $request, ChecklistTarget $checklistTarget)
     {
+        $dailyPeriod = in_array($request->period, ['day', 'hour'], true);
         $request->validate([
             'location_id' => 'required|integer',
             'period' => 'required|in:hour,day,week,two weeks,month,two months,quarter,half year,year',
@@ -163,6 +164,8 @@ class ChecklistTargetController extends Controller
             'total_per_page' => 'sometimes|required|integer|min:1|max:100',
             'page' => 'sometimes|required|integer|min:1|prohibits:cursor',
             'cursor' => $this->detailCursorRules('checklist_target_details.id'),
+            'holiday_dates' => $dailyPeriod ? 'sometimes|array' : 'exclude',
+            'holiday_dates.*' => $dailyPeriod ? 'required|date_format:Y-m-d' : 'exclude',
         ]);
 
         $paginated = $request->hasAny(['page', 'per_page', 'total_per_page', 'cursor']);
@@ -224,6 +227,19 @@ class ChecklistTargetController extends Controller
             ->where($resultCount, '<', DB::raw('checklists.quantity'))
             ->orderBy('checklist_target_details.id');
 
+        if ($dailyPeriod) {
+            $weekdays = $this->eligibleChecklistWeekdays($startedAt, $endedAt, $request->input('holiday_dates', []));
+            $query->where(function ($query) use ($weekdays) {
+                if ($weekdays === []) {
+                    $query->whereRaw('1 = 0');
+                } else {
+                    foreach ($weekdays as $weekday) {
+                        $query->orWhere("checklists.$weekday", true);
+                    }
+                }
+            });
+        }
+
         if (!$paginated) {
             return $this->successResponse($query->get());
         }
@@ -241,6 +257,27 @@ class ChecklistTargetController extends Controller
         }
 
         return $this->successResponse($query->withPath($path)->appends($parameters));
+    }
+
+    private function eligibleChecklistWeekdays(Carbon $startedAt, Carbon $endedAt, array $holidayDates): array
+    {
+        $holidays = array_fill_keys($holidayDates, true);
+        $weekdays = [];
+        $date = $startedAt->copy()->startOfDay();
+
+        while ($date->lte($endedAt)) {
+            if (!isset($holidays[$date->toDateString()])) {
+                $weekdays[strtolower($date->format('D'))] = true;
+            }
+
+            if (count($weekdays) === 7) {
+                break;
+            }
+
+            $date->addDay();
+        }
+
+        return array_keys($weekdays);
     }
 
     public function datatables(Request $request)
