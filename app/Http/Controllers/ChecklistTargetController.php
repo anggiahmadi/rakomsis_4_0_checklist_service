@@ -541,7 +541,11 @@ class ChecklistTargetController extends Controller
 
         $details->getCollection()->each(fn($detail) => $detail->checklist = $checklists->get($detail->checklist_id));
 
-        $target->setAttribute('checklist_target_details', $details);
+        $pagination = $details->toArray();
+        unset($pagination['data']);
+
+        $target->setAttribute('checklist_target_details', $details->getCollection());
+        $target->setAttribute('pagination', $pagination);
         if ($request->boolean('include_location_ids', true)) {
             $target->setAttribute('location_ids', (clone $detailsQuery)->whereNotNull('location_id')
                 ->distinct()->orderBy('location_id')->pluck('location_id')->all());

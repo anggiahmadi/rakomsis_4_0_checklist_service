@@ -43,11 +43,11 @@ Rolling it back is blocked while any result uses that period.
 ## Checklist target details
 
 `GET /api/checklist_targets/{id}` and `GET /api/checklist_targets-get-by-code`
-return `data.checklist_target_details` as a cursor paginator. The `data` field
-inside it holds only the current page; `next_cursor` and `prev_cursor` are
-opaque values to send back as `cursor`. Use `next_page_url` and `prev_page_url`
-when available; they are relative to the current API host. The by-code endpoint
-still requires `tenant_id` and `code`.
+return the current page directly as the `data.checklist_target_details` array.
+Pagination metadata is in `data.pagination`, without a nested `data` field.
+`next_cursor` and `prev_cursor` are opaque values to send back as `cursor`. Use
+`next_page_url` and `prev_page_url` when available; they are relative to the
+current API host. The by-code endpoint still requires `tenant_id` and `code`.
 
 `per_page` defaults to 50 and accepts 1-100; `total_per_page` is accepted as an
 alias. The order is by detail ID, and there is no offset or exact total. This

@@ -46,34 +46,35 @@ test('show paginates details with stable cursors and keeps checklist and target 
 
     $first = $this->getJson($url.'?per_page=2')->assertOk()
         ->assertJsonPath('data.id', $target->id)
-        ->assertJsonPath('data.checklist_target_details.per_page', 2)
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[0])
-        ->assertJsonPath('data.checklist_target_details.data.1.id', $ids[1])
-        ->assertJsonPath('data.checklist_target_details.data.0.checklist.id', $checklist->id)
-        ->assertJsonPath('data.checklist_target_details.data.0.checklist.name', 'Checklist')
-        ->assertJsonPath('data.checklist_target_details.prev_page_url', null)
+        ->assertJsonPath('data.pagination.per_page', 2)
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[0])
+        ->assertJsonPath('data.checklist_target_details.1.id', $ids[1])
+        ->assertJsonPath('data.checklist_target_details.0.checklist.id', $checklist->id)
+        ->assertJsonPath('data.checklist_target_details.0.checklist.name', 'Checklist')
+        ->assertJsonPath('data.pagination.prev_page_url', null)
+        ->assertJsonMissingPath('data.pagination.data')
         ->assertJsonPath('data.location_ids', [3, 4]);
 
-    $next = $first->json('data.checklist_target_details.next_page_url');
+    $next = $first->json('data.pagination.next_page_url');
     expect($next)->toStartWith($url.'?')->toContain('per_page=2', 'cursor=');
 
     $second = $this->getJson($next)->assertOk()
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[2])
-        ->assertJsonPath('data.checklist_target_details.data.1.id', $ids[3])
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[2])
+        ->assertJsonPath('data.checklist_target_details.1.id', $ids[3])
         ->assertJsonPath('data.location_ids', [3, 4]);
 
-    $last = $this->getJson($second->json('data.checklist_target_details.next_page_url'))->assertOk()
-        ->assertJsonCount(1, 'data.checklist_target_details.data')
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[4])
-        ->assertJsonPath('data.checklist_target_details.next_cursor', null)
-        ->assertJsonPath('data.checklist_target_details.next_page_url', null);
+    $last = $this->getJson($second->json('data.pagination.next_page_url'))->assertOk()
+        ->assertJsonCount(1, 'data.checklist_target_details')
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[4])
+        ->assertJsonPath('data.pagination.next_cursor', null)
+        ->assertJsonPath('data.pagination.next_page_url', null);
 
-    $this->getJson($last->json('data.checklist_target_details.prev_page_url'))->assertOk()
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[2])
-        ->assertJsonPath('data.checklist_target_details.data.1.id', $ids[3]);
+    $this->getJson($last->json('data.pagination.prev_page_url'))->assertOk()
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[2])
+        ->assertJsonPath('data.checklist_target_details.1.id', $ids[3]);
 
     $this->getJson("/api/checklist_targets/{$otherTarget->id}?per_page=2")->assertOk()
-        ->assertJsonCount(1, 'data.checklist_target_details.data')
+        ->assertJsonCount(1, 'data.checklist_target_details')
         ->assertJsonPath('data.location_ids', [99]);
 });
 
@@ -84,16 +85,16 @@ test('get by code uses the same pagination and preserves its lookup parameters',
 
     $first = $this->getJson($url)->assertOk()
         ->assertJsonPath('data.id', $target->id)
-        ->assertJsonPath('data.checklist_target_details.per_page', 2)
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[0])
-        ->assertJsonPath('data.checklist_target_details.data.0.checklist.code', 'C1')
+        ->assertJsonPath('data.pagination.per_page', 2)
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[0])
+        ->assertJsonPath('data.checklist_target_details.0.checklist.code', 'C1')
         ->assertJsonPath('data.location_ids', [3, 4]);
 
-    $next = $first->json('data.checklist_target_details.next_page_url');
+    $next = $first->json('data.pagination.next_page_url');
     parse_str(parse_url($next, PHP_URL_QUERY), $query);
     expect($query)->toMatchArray(['tenant_id' => '1', 'code' => 'T1', 'per_page' => '2']);
     $this->getJson($next)->assertOk()
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $ids[2]);
+        ->assertJsonPath('data.checklist_target_details.0.id', $ids[2]);
 
     $this->getJson('/api/checklist_targets-get-by-code?tenant_id=2&code=T1')->assertOk()
         ->assertJsonPath('data.id', $otherTarget->id)
@@ -109,12 +110,12 @@ test('detail pagination defaults to 50, caps at 100 and handles empty targets', 
         'started_at' => '2026-01-01', 'ended_at' => '2026-01-31',
     ]);
     $this->getJson("/api/checklist_targets/{$target->id}")->assertOk()
-        ->assertJsonPath('data.checklist_target_details.per_page', 50)
-        ->assertJsonCount(5, 'data.checklist_target_details.data');
+        ->assertJsonPath('data.pagination.per_page', 50)
+        ->assertJsonCount(5, 'data.checklist_target_details');
 
     $this->getJson("/api/checklist_targets/{$empty->id}")->assertOk()
-        ->assertJsonPath('data.checklist_target_details.data', [])
-        ->assertJsonPath('data.checklist_target_details.next_cursor', null)
+        ->assertJsonPath('data.checklist_target_details', [])
+        ->assertJsonPath('data.pagination.next_cursor', null)
         ->assertJsonPath('data.location_ids', []);
 
     foreach (['per_page=0', 'per_page=101', 'total_per_page=-1', 'cursor=invalid'] as $query) {
@@ -124,7 +125,7 @@ test('detail pagination defaults to 50, caps at 100 and handles empty targets', 
     $this->getJson('/api/checklist_targets-get-by-code?tenant_id=1&code=T1&per_page=101')
         ->assertUnprocessable();
     $this->getJson("/api/checklist_targets/{$target->id}?per_page=100")->assertOk()
-        ->assertJsonPath('data.checklist_target_details.per_page', 100);
+        ->assertJsonPath('data.pagination.per_page', 100);
     $this->getJson("/api/checklist_targets/{$target->id}?cursor=".base64_encode('{"_pointsToNextItems":true}'))
         ->assertUnprocessable();
 });
@@ -134,7 +135,7 @@ test('clients can omit distinct location IDs when they do not need them', functi
     $response = $this->getJson("/api/checklist_targets/{$target->id}?per_page=2&include_location_ids=0")->assertOk()
         ->assertJsonMissingPath('data.location_ids');
 
-    $next = $response->json('data.checklist_target_details.next_page_url');
+    $next = $response->json('data.pagination.next_page_url');
     parse_str(parse_url($next, PHP_URL_QUERY), $query);
     expect($query)->toMatchArray(['include_location_ids' => '0']);
     $this->getJson($next)->assertOk()->assertJsonMissingPath('data.location_ids');
@@ -175,13 +176,13 @@ test('a target with more than 100000 details still returns only the requested pa
     });
 
     $first = $this->getJson("/api/checklist_targets/{$target->id}?per_page=100")->assertOk()
-        ->assertJsonCount(100, 'data.checklist_target_details.data')
+        ->assertJsonCount(100, 'data.checklist_target_details')
         ->assertJsonPath('data.location_ids', [3, 4]);
-    $firstIds = array_column($first->json('data.checklist_target_details.data'), 'id');
+    $firstIds = array_column($first->json('data.checklist_target_details'), 'id');
 
-    $this->getJson($first->json('data.checklist_target_details.next_page_url'))->assertOk()
-        ->assertJsonCount(100, 'data.checklist_target_details.data')
-        ->assertJsonPath('data.checklist_target_details.data.0.id', $firstIds[99] + 1);
+    $this->getJson($first->json('data.pagination.next_page_url'))->assertOk()
+        ->assertJsonCount(100, 'data.checklist_target_details')
+        ->assertJsonPath('data.checklist_target_details.0.id', $firstIds[99] + 1);
 
     $detailQueries = collect($queries)->filter(fn ($query) => str_contains($query->sql, 'from "checklist_target_details"')
         && str_contains($query->sql, 'limit'));
